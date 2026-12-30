@@ -1,1264 +1,1039 @@
-// BLAST UI by Udaykiran Jammula — Native Direct3D 11 Liquid Glass Studio (v2.0.0)
+// BLAST UI v3.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
 // License: MIT (see LICENSE and NOTICE.md).
-// Runs the MIT-licensed shader/glass.hlsl (derived from BubuOS, Copyright (c) 2026 hellomyfriend19)
-// natively on Windows using Win32, Direct3D 11, DXGI, D3DCompiler, DWM, and ComCtl32.
-//
-// Features:
-//   - GPU-animated 60+ FPS ambient backdrop shader (Caustics / Color Bars / Editorial Grid)
-//   - Multiple real-time liquid-glass elements: draggable Glass Slab + Dock Pill + Speech Bubble
-//   - Smooth exponential preset morphing (Slab, Water drop, Frosted, Prism)
-//   - Toggleable native Controls Drawer (Tab) with live trackbar sliders, preset buttons,
-//     backdrop selector, live FPS + GPU adapter readout, Copy JSON Preset (Ctrl+C), and Reset
-//   - Live glass.hlsl hot-reload (R or auto-detect on file save) with non-blocking error reporting
-//   - Windows 11 dark title bar & rounded corners (DWM), Per-Monitor DPI v2
-//   - Keyboard shortcuts: 1-4 presets, B backdrop, Space pause/play, Tab controls, R reload,
-//     F11 fullscreen, Ctrl+C copy JSON preset, F1 About, Esc exit
-//   - CLI flag --self-test: tests D3D11 device + all 4 presets + backdrop + pixel readback
+// Built from scratch using Win32, Direct3D 11, Direct2D, DirectWrite, DirectComposition,
+// DXGI Desktop Duplication, Core Audio COM, and the MIT-licensed shader/glass.hlsl
+// (derived from BubuOS, Copyright (c) 2026 hellomyfriend19).
 
-#ifndef UNICODE
-#define UNICODE
-#endif
-#ifndef _UNICODE
-#define _UNICODE
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "glass_renderer.hpp"
 #include <windowsx.h>
 #include <commctrl.h>
-#include <dwmapi.h>
-#include <d3d11.h>
-#include <d3dcompiler.h>
-#include <dxgi.h>
-#include <algorithm>
-#include <cmath>
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
-#include <string>
-#include <vector>
+#include <cwchar>
 
-#pragma comment(lib, "d3d11.lib")
-#pragma comment(lib, "dxgi.lib")
-#pragma comment(lib, "d3dcompiler.lib")
-#pragma comment(lib, "dwmapi.lib")
-#pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
-#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "comctl32.lib")
 
-#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
-#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
-#endif
-#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
-#define DWMWA_WINDOW_CORNER_PREFERENCE 33
-#endif
-#ifndef DWMWCP_ROUND
-#define DWMWCP_ROUND 2
-#endif
+namespace bui {
 
-namespace {
+constexpr wchar_t kClsMenu[]   = L"BlastUI_MenuBar";
+constexpr wchar_t kClsDock[]   = L"BlastUI_Dock";
+constexpr wchar_t kClsWidget[] = L"BlastUI_Widgets";
+constexpr wchar_t kClsPanel[]  = L"BlastUI_QuickPanel";
+constexpr wchar_t kClsSearch[] = L"BlastUI_QuickSearch";
 
-constexpr wchar_t kWindowClass[]   = L"BlastUIGlassStudioWnd";
-constexpr wchar_t kPanelClass[]    = L"BlastUIControlsPanel";
-constexpr wchar_t kWindowTitle[]   = L"BLAST UI by Udaykiran Jammula";
-constexpr wchar_t kAppVersion[]    = L"2.0.0";
-constexpr int     kPanelWidthBase  = 292;
+constexpr UINT HOTKEY_SEARCH = 101;
+constexpr UINT HOTKEY_TBAR   = 102;
+constexpr UINT HOTKEY_QUIT   = 103;
 
-enum ControlId : UINT {
-    // Menu / commands
-    IDM_PRESET_SLAB   = 1001,
-    IDM_PRESET_DROP   = 1002,
-    IDM_PRESET_FROST  = 1003,
-    IDM_PRESET_PRISM  = 1004,
-    IDM_BG_CAUSTICS   = 1010,
-    IDM_BG_BARS       = 1011,
-    IDM_BG_GRID       = 1012,
-    IDM_TOGGLE_PANEL  = 1020,
-    IDM_TOGGLE_ANIM   = 1021,
-    IDM_TOGGLE_EXTRA  = 1022,
-    IDM_TOGGLE_FULL   = 1023,
-    IDM_COPY_JSON     = 1024,
-    IDM_RELOAD_SHADER = 1025,
-    IDM_RESET_LAYOUT  = 1026,
-    IDM_ABOUT         = 1027,
-    IDM_EXIT          = 1028,
-
-    // Panel child controls
-    IDC_SLIDER_REFRACT = 2001,
-    IDC_SLIDER_EDGE    = 2002,
-    IDC_SLIDER_BLUR    = 2003,
-    IDC_SLIDER_CHROMA  = 2004,
-    IDC_SLIDER_TINT    = 2005,
-    IDC_SLIDER_RADIUS  = 2006,
-    IDC_BTN_SLAB       = 2101,
-    IDC_BTN_DROP       = 2102,
-    IDC_BTN_FROST      = 2103,
-    IDC_BTN_PRISM      = 2104,
-    IDC_BTN_BG         = 2110,
-    IDC_BTN_PAUSE      = 2111,
-    IDC_BTN_COPY       = 2112,
-    IDC_BTN_RESET      = 2113,
-    IDC_BTN_RELOAD     = 2114,
-    IDC_BTN_ABOUT      = 2115,
+enum MenuCmd : UINT {
+    CMD_SEARCH = 3001, CMD_PANEL, CMD_WIDGETS, CMD_TASKBAR, CMD_DARK,
+    CMD_PRESET_0, CMD_PRESET_1, CMD_PRESET_2, CMD_PRESET_3,
+    CMD_SETTINGS, CMD_TASKMGR, CMD_SNIP, CMD_LOCK, CMD_RELOAD, CMD_ABOUT, CMD_QUIT
 };
 
-struct alignas(16) GlassParams {
-    float uA[4];
-    float uB[4];
-    float uC[4];
-    float uD[4];
-    float uE[4];
-    float uF[4];
-    float uG[4];
-    float uH[4];
-    float uI[4];
-    float uJ[4];
-    float uK[4];
-};
-static_assert(sizeof(GlassParams) == 176, "GlassParams must be 176 bytes");
-
-struct alignas(16) BackdropParams {
-    float res[4];   // xy = width, height, z = time, w = mode (0 caustics, 1 bars, 2 grid)
-};
-static_assert(sizeof(BackdropParams) == 16, "BackdropParams must be 16 bytes");
-
-struct GlassState {
-    float w, h, radius;
-    float refraction, edge, chroma, tintStrength;
-    float blur;
-    float shadowOp, shadowSoft;
-    float tint[3];
-    float fx;
+struct DockItem {
+    std::wstring label;
+    std::wstring target; // exe/uri OR "#search", "#panel", "#trash"
+    std::wstring iconPath;
+    int iconIdx = 0;
+    ID2D1Bitmap* bmp = nullptr;
+    float scale = 1.0f;
+    float bounce = 0.0f;
+    float bounceV = 0.0f;
 };
 
-struct Preset {
-    const wchar_t* name;
-    GlassState st;
-};
+struct ShellApp {
+    HINSTANCE hInst = nullptr;
+    ShellGfx gfx;
+    AudioControl audio;
+    SysStats stats;
+    HANDLE watchdog = nullptr;
 
-constexpr Preset kPresets[] = {
-    { L"Slab",       { 420.0f, 170.0f, 34.0f, 2.15f,  5.0f, 0.020f, 0.00f,  1.0f, 0.24f, 10.0f, {1.0f, 1.0f, 1.0f}, 8.0f } },
-    { L"Water drop", { 320.0f, 210.0f, 75.0f, 6.50f, 26.0f, 0.030f, 0.00f,  0.0f, 0.26f, 12.0f, {1.0f, 1.0f, 1.0f}, 8.0f } },
-    { L"Frosted",    { 460.0f, 185.0f, 24.0f, 1.40f,  9.0f, 0.015f, 0.30f, 20.0f, 0.28f, 14.0f, {1.0f, 1.0f, 1.0f}, 8.0f } },
-    { L"Prism",      { 440.0f, 190.0f, 48.0f, 4.00f, 14.0f, 0.120f, 0.00f,  0.0f, 0.24f, 10.0f, {1.0f, 1.0f, 1.0f}, 8.0f } },
-};
+    HMONITOR mon = nullptr;
+    int monX = 0, monY = 0, monW = 1920, monH = 1080;
+    float dpr = 1.0f;
 
-const wchar_t* kBackdropNames[] = { L"Caustics", L"Color Bars", L"Editorial Grid" };
+    GlassSurface sMenu, sDock, sWidget, sPanel, sSearch;
 
-// GPU-accelerated animated backdrop shader (runs silky 60-144 FPS with zero CPU cost)
-const char* kBackdropHLSL = R"(
-cbuffer BgCB : register(b0) { float4 uBg; }; // xy = size, z = time, w = mode
-
-struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
-VSOut VSBg(uint id : SV_VertexID) {
-    float2 t = float2((id << 1) & 2, id & 2);
-    VSOut o;
-    o.pos = float4(t * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-    o.uv = t;
-    return o;
-}
-
-float3 orb(float2 uv, float2 c, float r, float3 col, float aspect) {
-    float2 d = (uv - c) * float2(aspect, 1.0);
-    float g = exp(-dot(d, d) / (r * r));
-    return col * g;
-}
-
-float4 PSBg(VSOut i) : SV_Target {
-    float2 uv = i.uv;
-    float t = uBg.z;
-    float aspect = uBg.x / max(uBg.y, 1.0);
-    int mode = (int)round(uBg.w);
-
-    // Base ocean-teal gradient
-    float3 col = lerp(float3(0.039, 0.133, 0.220), float3(0.098, 0.373, 0.486), clamp(0.55 * uv.x + 0.45 * uv.y, 0.0, 1.0));
-    col = lerp(col, float3(0.078, 0.235, 0.345), smoothstep(0.5, 1.0, uv.y) * 0.6);
-
-    // Animated screen-space caustic light orbs
-    float3 glow = 0;
-    glow += orb(uv, float2(0.24 + 0.13 * sin(t * 0.38),       0.30 + 0.11 * cos(t * 0.31)),       0.46, float3(0.28, 0.78, 0.88), aspect) * 0.70;
-    glow += orb(uv, float2(0.78 + 0.11 * cos(t * 0.29),       0.68 + 0.12 * sin(t * 0.34)),       0.50, float3(1.00, 0.64, 0.46), aspect) * 0.62;
-    glow += orb(uv, float2(0.52 + 0.16 * sin(t * 0.25 + 1.8), 0.22 + 0.10 * cos(t * 0.41 + 0.9)), 0.40, float3(0.45, 0.65, 1.00), aspect) * 0.45;
-    glow += orb(uv, float2(0.36 + 0.14 * cos(t * 0.22 + 2.4), 0.78 + 0.08 * sin(t * 0.36 + 1.1)), 0.42, float3(0.42, 0.88, 0.74), aspect) * 0.40;
-    glow += orb(uv, float2(0.62 + 0.11 * sin(t * 0.44 + 3.2), 0.50 + 0.13 * cos(t * 0.28 + 2.1)), 0.30, float3(1.00, 0.84, 0.52), aspect) * 0.32;
-    col = 1.0 - (1.0 - col) * (1.0 - saturate(glow));
-
-    if (mode == 1) {
-        // High-contrast color stripes to showcase dispersion & rim refraction
-        float n = 9.0;
-        float fx = uv.x * n;
-        int idx = (int)floor(fx);
-        float local = frac(fx);
-        if (uv.y > 0.16 && uv.y < 0.84 && local > 0.30 && local < 0.65) {
-            int m = idx & 3;
-            float3 bar = (m == 0) ? float3(1.0, 1.0, 1.0)
-                       : (m == 1) ? float3(1.0, 0.81, 0.36)
-                       : (m == 2) ? float3(1.0, 0.44, 0.38)
-                       :            float3(0.48, 0.82, 0.77);
-            col = lerp(col, bar, 0.92);
-        }
-    } else if (mode == 2) {
-        // Crisp editorial architectural grid + diagonal luminous wave
-        float2 px = uv * uBg.xy;
-        float gx = abs(frac(px.x / 64.0) - 0.5) * 64.0;
-        float gy = abs(frac(px.y / 64.0) - 0.5) * 64.0;
-        float gridLine = max(1.0 - smoothstep(0.0, 1.2, gx), 1.0 - smoothstep(0.0, 1.2, gy));
-        col += gridLine * 0.14;
-        float band = exp(-pow((uv.y - 0.5 - 0.18 * sin(uv.x * 5.0 + t * 0.6)) * 12.0, 2.0));
-        col += band * float3(0.28, 0.52, 0.62) * 0.35;
-    } else {
-        // Subtle crisp light ribs for liquid-glass lens inspection
-        float rib = smoothstep(0.96, 1.0, abs(sin((uv.x * 6.0 + uv.y * 0.25) * 3.14159)));
-        col += rib * 0.10;
-    }
-
-    return float4(saturate(col * 0.94), 1.0);
-}
-)";
-
-const char* kCopyHLSL = R"(
-Texture2D<float4> gTex : register(t0);
-SamplerState gLin : register(s0);
-struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
-VSOut VSCopy(uint id : SV_VertexID) {
-    float2 t = float2((id << 1) & 2, id & 2);
-    VSOut o;
-    o.pos = float4(t * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-    o.uv = t;
-    return o;
-}
-float4 PSCopy(VSOut i) : SV_Target { return float4(gTex.Sample(gLin, i.uv).rgb, 1.0); }
-)";
-
-template <typename T>
-void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
-
-std::wstring ExeDir() {
-    wchar_t buf[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, buf, MAX_PATH);
-    std::wstring p(buf);
-    auto pos = p.find_last_of(L"\\/");
-    return (pos == std::wstring::npos) ? L"." : p.substr(0, pos);
-}
-
-bool ReadFileBytes(const std::wstring& path, std::vector<uint8_t>& out) {
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    LARGE_INTEGER sz{};
-    if (!GetFileSizeEx(h, &sz) || sz.QuadPart <= 0 || sz.QuadPart > 16 * 1024 * 1024) {
-        CloseHandle(h); return false;
-    }
-    out.resize(static_cast<size_t>(sz.QuadPart));
-    DWORD read = 0;
-    BOOL ok = ReadFile(h, out.data(), static_cast<DWORD>(out.size()), &read, nullptr);
-    CloseHandle(h);
-    return ok && read == out.size();
-}
-
-bool GetFileModTime(const std::wstring& path, FILETIME& out) {
-    WIN32_FILE_ATTRIBUTE_DATA d{};
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &d)) return false;
-    out = d.ftLastWriteTime;
-    return true;
-}
-
-float Lerp(float a, float b, float t) { return a + (b - a) * t; }
-
-void CopyTextToClipboard(HWND owner, const std::wstring& text) {
-    if (!OpenClipboard(owner)) return;
-    EmptyClipboard();
-    size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (mem) {
-        void* dst = GlobalLock(mem);
-        std::memcpy(dst, text.c_str(), bytes);
-        GlobalUnlock(mem);
-        SetClipboardData(CF_UNICODETEXT, mem);
-    }
-    CloseClipboard();
-}
-
-struct App {
-    HWND hwnd = nullptr;
-    HWND panel = nullptr;
-    HFONT uiFont = nullptr;
-    HFONT uiFontBold = nullptr;
-    HBRUSH panelBrush = nullptr;
-    HBRUSH cardBrush = nullptr;
-
-    HWND sliders[6]{};
-    HWND labels[6]{};
-    HWND presetBtns[4]{};
-    HWND btnBg = nullptr, btnPause = nullptr;
-    HWND statusText = nullptr;
-
-    UINT width = 1280, height = 740;
-    bool showPanel = true;
-    bool showExtra = true;
-    bool animate = true;
-    bool fullscreen = false;
-    bool syncingUi = false;
-    WINDOWPLACEMENT savedPlacement{ sizeof(WINDOWPLACEMENT) };
-
-    ID3D11Device* dev = nullptr;
-    ID3D11DeviceContext* ctx = nullptr;
-    IDXGISwapChain* swap = nullptr;
-    ID3D11RenderTargetView* rtv = nullptr;
-
-    ID3D11VertexShader *vsBg = nullptr, *vsCopy = nullptr, *vsGlass = nullptr;
-    ID3D11PixelShader  *psBg = nullptr, *psCopy = nullptr, *psGlass = nullptr;
-    ID3D11Buffer *cbParams = nullptr, *cbBg = nullptr;
-    ID3D11SamplerState* sampler = nullptr;
-    ID3D11BlendState* blendPremul = nullptr;
-    ID3D11RasterizerState *rastScissor = nullptr, *rastNoScissor = nullptr;
-
-    // Offscreen mipmapped backdrop target (so shader blur/refraction samples live animated frame!)
-    ID3D11Texture2D* texBack = nullptr;
-    ID3D11RenderTargetView* rtvBack = nullptr;
-    ID3D11ShaderResourceView* srvBack = nullptr;
-    ID3D11Texture2D* texLabel = nullptr;
-    ID3D11ShaderResourceView* srvLabel = nullptr;
-    ID3D11Texture2D* texSdf = nullptr;
-    ID3D11ShaderResourceView* srvSdf = nullptr;
-
-    std::wstring baseDir, shaderPath, gpuName = L"Direct3D 11", shaderStatus = L"Precompiled CSO", lastError;
-    FILETIME lastShaderTime{};
-    bool hasShaderTime = false;
-
+    bool showWidgets = true;
+    bool showPanel = false;
+    bool showSearch = false;
+    bool hideTaskbar = false;
+    bool hiddenForFullscreen = false;
     int presetIdx = 0;
-    int bgMode = 0;
-    GlassState cur = kPresets[0].st;
-    GlassState tgt = kPresets[0].st;
+    bool darkMode = true;
 
-    // Main draggable slab + extra dock pill & speech bubble
-    float slabCx = 490.0f, slabCy = 350.0f;
-    float pillCx = 490.0f, pillCy = 640.0f;
-    float bubCx  = 780.0f, bubCy  = 210.0f;
-    int dragTarget = 0; // 0 none, 1 slab, 2 bubble
-    float dragOffX = 0.0f, dragOffY = 0.0f;
-    float pressGlow = 0.0f, pressX = 0.0f, pressY = 0.0f;
+    std::vector<DockItem> dock;
+    int dockHover = -1;
+    POINT dockMouse{ -1000, -1000 };
+    bool dockMouseIn = false;
 
+    // Quick Panel interactive state
+    bool draggingVol = false;
+    float vol = 0.65f;
+    bool muted = false;
+
+    // Quick Search state
+    std::vector<SearchEntry> index;
+    std::wstring query;
+    std::wstring mathResult;
+    std::vector<const SearchEntry*> matches;
+    int searchSel = 0;
+
+    // Widget dragging
+    bool draggingWidget = false;
+    POINT widgetDragOff{};
+    int widgetX = 28, widgetY = 58;
+
+    std::wstring activeTitle = L"Desktop";
+    DWORD lastStatsTick = 0;
+    DWORD lastTitleTick = 0;
+    DWORD lastFsTick = 0;
+    DWORD lastHotTick = 0;
     LARGE_INTEGER freq{}, lastTick{};
-    float animTime = 0.0f;
-    float fps = 60.0f;
-    int frameAccum = 0;
-    float fpsTimer = 0.0f;
-    std::wstring toastMsg;
-    float toastTimer = 0.0f;
 
-    float DpiScale() const {
-        UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
-        return dpi > 0 ? static_cast<float>(dpi) / 96.0f : 1.0f;
-    }
+    int S(float v) const { return static_cast<int>(std::lround(v * dpr)); }
+    const GlassPreset& P() const { return kPresets[presetIdx]; }
 
-    int PanelWidthPx() const {
-        return showPanel ? static_cast<int>(kPanelWidthBase * DpiScale()) : 0;
-    }
-
-    UINT StageWidth() const {
-        int pw = PanelWidthPx();
-        return (width > static_cast<UINT>(pw + 64)) ? (width - pw) : width;
-    }
-
-    void Toast(const std::wstring& msg, float secs = 2.4f) {
-        toastMsg = msg;
-        toastTimer = secs;
-    }
-
-    void ReleaseRT() { SafeRelease(rtv); }
-
-    bool CreateRT() {
-        ID3D11Texture2D* bb = nullptr;
-        if (FAILED(swap->GetBuffer(0, IID_PPV_ARGS(&bb)))) return false;
-        HRESULT hr = dev->CreateRenderTargetView(bb, nullptr, &rtv);
-        SafeRelease(bb);
-        return SUCCEEDED(hr);
-    }
-
-    bool CreateBackdropRT(UINT w, UINT h) {
-        SafeRelease(srvBack); SafeRelease(rtvBack); SafeRelease(texBack);
-        if (w < 16 || h < 16) return false;
-        D3D11_TEXTURE2D_DESC td{};
-        td.Width = w; td.Height = h;
-        td.MipLevels = 0; // full mip chain for glass blur
-        td.ArraySize = 1;
-        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        td.SampleDesc.Count = 1;
-        td.Usage = D3D11_USAGE_DEFAULT;
-        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-        td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
-        if (FAILED(dev->CreateTexture2D(&td, nullptr, &texBack))) return false;
-        if (FAILED(dev->CreateRenderTargetView(texBack, nullptr, &rtvBack))) return false;
-        if (FAILED(dev->CreateShaderResourceView(texBack, nullptr, &srvBack))) return false;
-        return true;
-    }
-
-    bool CompileFromSource(const std::wstring& path, ID3D11VertexShader** outVs, ID3D11PixelShader** outPs) {
-        ID3DBlob *vsb = nullptr, *psb = nullptr, *err = nullptr;
-        HRESULT hr = D3DCompileFromFile(path.c_str(), nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
-                                        "VSMain", "vs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vsb, &err);
-        if (FAILED(hr) || !vsb) {
-            if (err) {
-                std::string s(static_cast<const char*>(err->GetBufferPointer()), err->GetBufferSize());
-                lastError = std::wstring(s.begin(), s.end());
-            }
-            SafeRelease(err); SafeRelease(vsb); return false;
-        }
-        SafeRelease(err);
-        hr = D3DCompileFromFile(path.c_str(), nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
-                                "PSMain", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &psb, &err);
-        if (FAILED(hr) || !psb) {
-            if (err) {
-                std::string s(static_cast<const char*>(err->GetBufferPointer()), err->GetBufferSize());
-                lastError = std::wstring(s.begin(), s.end());
-            }
-            SafeRelease(err); SafeRelease(vsb); SafeRelease(psb); return false;
-        }
-        SafeRelease(err);
-        ID3D11VertexShader* nvs = nullptr; ID3D11PixelShader* nps = nullptr;
-        hr = dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), nullptr, &nvs);
-        if (SUCCEEDED(hr)) hr = dev->CreatePixelShader(psb->GetBufferPointer(), psb->GetBufferSize(), nullptr, &nps);
-        SafeRelease(vsb); SafeRelease(psb);
-        if (FAILED(hr)) { SafeRelease(nvs); SafeRelease(nps); return false; }
-        *outVs = nvs; *outPs = nps;
-        lastError.clear();
-        return true;
-    }
-
-    bool LoadGlassShaders(bool preferSource) {
-        ID3D11VertexShader* nvs = nullptr; ID3D11PixelShader* nps = nullptr;
-        if (preferSource) {
-            if (CompileFromSource(shaderPath, &nvs, &nps)) {
-                SafeRelease(vsGlass); SafeRelease(psGlass);
-                vsGlass = nvs; psGlass = nps;
-                shaderStatus = L"Hot-reloaded glass.hlsl";
-                Toast(L"Reloaded glass.hlsl cleanly");
-                return true;
-            }
-            shaderStatus = L"Shader error (kept previous)";
-            Toast(L"Shader compile failed — kept last working shader", 3.5f);
-            return false;
-        }
-
-        const std::wstring candidates[][2] = {
-            { baseDir + L"\\shaders\\glass_vs.cso", baseDir + L"\\shaders\\glass_ps.cso" },
-            { baseDir + L"\\glass_vs.cso",          baseDir + L"\\glass_ps.cso" },
-            { baseDir + L"\\..\\build\\glass_vs.cso", baseDir + L"\\..\\build\\glass_ps.cso" },
+    void InitDockItems() {
+        dock = {
+            { L"Folders",     L"explorer.exe",           L"C:\\Windows\\explorer.exe", 0 },
+            { L"Browser",     L"msedge.exe",             L"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", 0 },
+            { L"Terminal",    L"powershell.exe",         L"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", 0 },
+            { L"Notepad",     L"notepad.exe",            L"C:\\Windows\\notepad.exe", 0 },
+            { L"Settings",    L"ms-settings:",           L"#stock:settings", 0 },
+            { L"Search",      L"#search",                L"#stock:search", 0 },
+            { L"Quick Panel", L"#panel",                 L"#stock:panel", 0 },
+            { L"Recycle Bin", L"shell:RecycleBinFolder", L"#stock:trash", 0 },
         };
-        for (const auto& pair : candidates) {
-            std::vector<uint8_t> vb, pb;
-            if (ReadFileBytes(pair[0], vb) && ReadFileBytes(pair[1], pb)) {
-                if (SUCCEEDED(dev->CreateVertexShader(vb.data(), vb.size(), nullptr, &nvs)) &&
-                    SUCCEEDED(dev->CreatePixelShader(pb.data(), pb.size(), nullptr, &nps))) {
-                    SafeRelease(vsGlass); SafeRelease(psGlass);
-                    vsGlass = nvs; psGlass = nps;
-                    shaderStatus = L"Precompiled DXBC (.cso)";
-                    return true;
+    }
+
+    void LoadDockIcons(ID2D1DeviceContext* dc) {
+        if (!dc) return;
+        for (auto& it : dock) {
+            SafeRel(it.bmp);
+            if (it.iconPath.rfind(L"#stock:", 0) == 0) {
+                if (it.iconPath == L"#stock:trash") {
+                    SHSTOCKICONINFO sii{ sizeof(sii) };
+                    if (SUCCEEDED(SHGetStockIconInfo(SIID_RECYCLERFULL, SHGSI_ICON | SHGSI_LARGEICON, &sii)) && sii.hIcon) {
+                        it.bmp = gfx.IconToD2DBitmap(dc, sii.hIcon, 64);
+                        DestroyIcon(sii.hIcon);
+                    }
                 }
-                SafeRelease(nvs); SafeRelease(nps);
+                // Settings/Search/Quick Panel render as crisp custom glass squircle MDL2 badges!
+                continue;
+            }
+            HICON hi = nullptr;
+            SHFILEINFOW sfi{};
+            if (SHGetFileInfoW(it.iconPath.c_str(), 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_LARGEICON)) {
+                hi = sfi.hIcon;
+            }
+            if (!hi) hi = LoadIconW(nullptr, IDI_APPLICATION);
+            it.bmp = gfx.IconToD2DBitmap(dc, hi, 64);
+            if (hi && hi != LoadIconW(nullptr, IDI_APPLICATION)) DestroyIcon(hi);
+        }
+    }
+
+    void DrawDockIconOrBadge(ID2D1DeviceContext* dc, const DockItem& it, float ix, float iy, float sz) {
+        if (it.bmp) {
+            dc->DrawBitmap(it.bmp, D2D1::RectF(ix, iy, ix + sz, iy + sz));
+            return;
+        }
+        D2D1_COLOR_F bg = D2D1::ColorF(0.18f, 0.48f, 0.90f, 0.94f);
+        const wchar_t* glyph = L"\uE713";
+        if (it.iconPath == L"#stock:settings") { bg = D2D1::ColorF(0.30f, 0.36f, 0.44f, 0.96f); glyph = L"\uE713"; }
+        else if (it.iconPath == L"#stock:search") { bg = D2D1::ColorF(0.08f, 0.50f, 0.96f, 0.96f); glyph = L"\uE721"; }
+        else if (it.iconPath == L"#stock:panel")  { bg = D2D1::ColorF(0.42f, 0.28f, 0.88f, 0.96f); glyph = L"\uE9E9"; }
+        float r = sz * 0.24f;
+        FillRound(dc, ix + sz * 0.06f, iy + sz * 0.06f, sz * 0.88f, sz * 0.88f, r, bg);
+        StrokeRound(dc, ix + sz * 0.06f, iy + sz * 0.06f, sz * 0.88f, sz * 0.88f, r, D2D1::ColorF(1, 1, 1, 0.35f), 1.2f);
+        IDWriteTextFormat* f = nullptr;
+        if (gfx.dwrite && SUCCEEDED(gfx.dwrite->CreateTextFormat(L"Segoe MDL2 Assets", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, sz * 0.44f, L"en-us", &f))) {
+            f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            DrawTxt(dc, glyph, f, ix, iy, sz, sz, D2D1::ColorF(1, 1, 1, 0.98f));
+            f->Release();
+        }
+    }
+
+    void LaunchTarget(const std::wstring& target) {
+        if (target == L"#search")  { ToggleSearch(); return; }
+        if (target == L"#panel")   { TogglePanel(); return; }
+        if (target == L"#dark")    { darkMode = !darkMode; SetSystemDarkMode(darkMode); return; }
+        if (target == L"#taskbar") { ToggleTaskbar(); return; }
+        if (target == L"#widgets") { ToggleWidgets(); return; }
+        if (target == L"#preset")  { presetIdx = (presetIdx + 1) % 4; return; }
+        if (target == L"#reload")  { gfx.LoadShaders(true); return; }
+        if (target == L"#lock")    { LockWorkStation(); return; }
+        if (target == L"#about")   { ShowAbout(); return; }
+        if (target == L"#quit")    { PostQuitMessage(0); return; }
+        ShellExecuteW(nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+
+    void ToggleTaskbar() {
+        hideTaskbar = !hideTaskbar;
+        SetTaskbarVisible(!hideTaskbar);
+    }
+    void ToggleWidgets() {
+        showWidgets = !showWidgets;
+        if (sWidget.hwnd) ShowWindow(sWidget.hwnd, showWidgets && !hiddenForFullscreen ? SW_SHOWNA : SW_HIDE);
+    }
+    void TogglePanel() {
+        showPanel = !showPanel;
+        if (sPanel.hwnd) {
+            if (showPanel) {
+                vol = audio.GetVolume();
+                muted = audio.IsMuted();
+                darkMode = IsSystemDarkMode();
+                ShowWindow(sPanel.hwnd, SW_SHOW);
+                SetForegroundWindow(sPanel.hwnd);
+            } else {
+                ShowWindow(sPanel.hwnd, SW_HIDE);
             }
         }
-        for (const std::wstring& sp : { baseDir + L"\\glass.hlsl", baseDir + L"\\..\\shader\\glass.hlsl" }) {
-            if (CompileFromSource(sp, &nvs, &nps)) {
-                SafeRelease(vsGlass); SafeRelease(psGlass);
-                vsGlass = nvs; psGlass = nps;
-                shaderPath = sp;
-                shaderStatus = L"Compiled glass.hlsl";
-                return true;
+    }
+    void ToggleSearch() {
+        showSearch = !showSearch;
+        if (sSearch.hwnd) {
+            if (showSearch) {
+                query.clear();
+                UpdateSearchResults();
+                ShowWindow(sSearch.hwnd, SW_SHOW);
+                SetForegroundWindow(sSearch.hwnd);
+            } else {
+                ShowWindow(sSearch.hwnd, SW_HIDE);
             }
         }
-        return false;
     }
 
-    void CheckHotReload() {
-        FILETIME ft{};
-        if (!GetFileModTime(shaderPath, ft)) return;
-        if (!hasShaderTime) { lastShaderTime = ft; hasShaderTime = true; return; }
-        if (CompareFileTime(&ft, &lastShaderTime) != 0) {
-            lastShaderTime = ft;
-            LoadGlassShaders(true);
-            UpdateStatusText();
-        }
-    }
-
-    void BuildTextOverlayTexture(UINT w, UINT h) {
-        SafeRelease(srvLabel); SafeRelease(texLabel);
-        if (w < 64 || h < 64) return;
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bi.bmiHeader.biWidth = static_cast<LONG>(w);
-        bi.bmiHeader.biHeight = -static_cast<LONG>(h);
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-        void* bits = nullptr;
-        HDC dc = CreateCompatibleDC(nullptr);
-        HBITMAP dib = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!dib || !bits) { if (dib) DeleteObject(dib); DeleteDC(dc); return; }
-        HGDIOBJ ob = SelectObject(dc, dib);
-        std::memset(bits, 0, static_cast<size_t>(w) * h * 4);
-
-        SetBkMode(dc, TRANSPARENT);
-        int fs = static_cast<int>(std::fmin(w * 0.145f, h * 0.25f));
-        HFONT fBig = CreateFontW(-fs, 0, 0, 0, FW_EXTRABOLD, FALSE, FALSE, FALSE,
-                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                                 DEFAULT_PITCH, L"Segoe UI");
-        HGDIOBJ of = SelectObject(dc, fBig);
-        SetTextColor(dc, RGB(255, 255, 255));
-        RECT tr{ 0, static_cast<LONG>(h * 0.29f), static_cast<LONG>(w), static_cast<LONG>(h * 0.56f) };
-        DrawTextW(dc, L"BLAST UI", -1, &tr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
-
-        int fsSub = std::max(15, static_cast<int>(18 * DpiScale()));
-        HFONT fSub = CreateFontW(-fsSub, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                                 DEFAULT_PITCH, L"Segoe UI");
-        SelectObject(dc, fSub);
-        RECT sr{ 0, static_cast<LONG>(h * 0.54f), static_cast<LONG>(w), static_cast<LONG>(h * 0.62f) };
-        DrawTextW(dc, L"by Udaykiran Jammula  \u2022  Direct3D 11 Liquid Glass Studio", -1, &sr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
-        SelectObject(dc, of);
-        DeleteObject(fBig); DeleteObject(fSub);
-
-        // Compute clean RGBA with alpha from luminance so text blends crisply over animated backdrop
-        auto* p = static_cast<uint8_t*>(bits);
-        std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4);
-        for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i) {
-            uint8_t b = p[i * 4 + 0], g = p[i * 4 + 1], r = p[i * 4 + 2];
-            uint8_t a = static_cast<uint8_t>((std::max)(r, (std::max)(g, b)) * 0.90f);
-            rgba[i * 4 + 0] = a; // premultiplied white
-            rgba[i * 4 + 1] = a;
-            rgba[i * 4 + 2] = a;
-            rgba[i * 4 + 3] = a;
-        }
-        SelectObject(dc, ob); DeleteObject(dib); DeleteDC(dc);
-
-        D3D11_TEXTURE2D_DESC td{};
-        td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1;
-        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM; td.SampleDesc.Count = 1;
-        td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        D3D11_SUBRESOURCE_DATA init{ rgba.data(), w * 4, 0 };
-        if (SUCCEEDED(dev->CreateTexture2D(&td, &init, &texLabel))) {
-            dev->CreateShaderResourceView(texLabel, nullptr, &srvLabel);
-        }
-    }
-
-    bool InitD3D(bool headless) {
-        DXGI_SWAP_CHAIN_DESC scd{};
-        scd.BufferCount = 2;
-        scd.BufferDesc.Width = width;
-        scd.BufferDesc.Height = height;
-        scd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        scd.OutputWindow = hwnd;
-        scd.SampleDesc.Count = 1;
-        scd.Windowed = TRUE;
-        scd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-
-        const D3D_FEATURE_LEVEL fls[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
-        D3D_FEATURE_LEVEL got{};
-        HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
-                                                   fls, 3, D3D11_SDK_VERSION, &scd, &swap, &dev, &got, &ctx);
-        if (FAILED(hr)) {
-            hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0,
-                                               fls, 3, D3D11_SDK_VERSION, &scd, &swap, &dev, &got, &ctx);
-        }
-        if (FAILED(hr) || !CreateRT()) return false;
-
-        // Read real GPU adapter name
-        IDXGIDevice* dxgiDev = nullptr;
-        if (SUCCEEDED(dev->QueryInterface(IID_PPV_ARGS(&dxgiDev)))) {
-            IDXGIAdapter* ad = nullptr;
-            if (SUCCEEDED(dxgiDev->GetAdapter(&ad))) {
-                DXGI_ADAPTER_DESC desc{};
-                if (SUCCEEDED(ad->GetDesc(&desc))) gpuName = desc.Description;
-                SafeRelease(ad);
+    void UpdateSearchResults() {
+        mathResult.clear();
+        matches.clear();
+        searchSel = 0;
+        if (!query.empty()) {
+            math_eval::TryEval(query, mathResult);
+            std::wstring q = ToLower(query);
+            for (const auto& e : index) {
+                if (e.key.find(q) != std::wstring::npos || ToLower(e.name).find(q) != std::wstring::npos) {
+                    matches.push_back(&e);
+                    if (matches.size() >= 6) break;
+                }
             }
-            SafeRelease(dxgiDev);
-        }
-
-        // Compile internal backdrop & copy shaders
-        ID3DBlob *vb = nullptr, *pb = nullptr, *err = nullptr;
-        auto compileInline = [&](const char* src, const char* vsEntry, const char* psEntry,
-                                 ID3D11VertexShader** ovs, ID3D11PixelShader** ops) -> bool {
-            if (FAILED(D3DCompile(src, std::strlen(src), "inline", nullptr, nullptr, vsEntry, "vs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vb, &err))) {
-                SafeRelease(err); return false;
-            }
-            SafeRelease(err);
-            if (FAILED(D3DCompile(src, std::strlen(src), "inline", nullptr, nullptr, psEntry, "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &pb, &err))) {
-                SafeRelease(err); SafeRelease(vb); return false;
-            }
-            SafeRelease(err);
-            bool ok = SUCCEEDED(dev->CreateVertexShader(vb->GetBufferPointer(), vb->GetBufferSize(), nullptr, ovs)) &&
-                      SUCCEEDED(dev->CreatePixelShader(pb->GetBufferPointer(), pb->GetBufferSize(), nullptr, ops));
-            SafeRelease(vb); SafeRelease(pb);
-            return ok;
-        };
-        if (!compileInline(kBackdropHLSL, "VSBg", "PSBg", &vsBg, &psBg)) return false;
-        if (!compileInline(kCopyHLSL, "VSCopy", "PSCopy", &vsCopy, &psCopy)) return false;
-
-        // Constant buffers
-        D3D11_BUFFER_DESC bd{};
-        bd.ByteWidth = sizeof(GlassParams); bd.Usage = D3D11_USAGE_DYNAMIC;
-        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-        if (FAILED(dev->CreateBuffer(&bd, nullptr, &cbParams))) return false;
-        bd.ByteWidth = sizeof(BackdropParams);
-        if (FAILED(dev->CreateBuffer(&bd, nullptr, &cbBg))) return false;
-
-        // Sampler & blend & rasterizers
-        D3D11_SAMPLER_DESC sd{};
-        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-        sd.MaxLOD = D3D11_FLOAT32_MAX;
-        if (FAILED(dev->CreateSamplerState(&sd, &sampler))) return false;
-
-        D3D11_BLEND_DESC bld{};
-        bld.RenderTarget[0].BlendEnable = TRUE;
-        bld.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
-        bld.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-        bld.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-        bld.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
-        bld.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-        bld.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-        bld.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-        if (FAILED(dev->CreateBlendState(&bld, &blendPremul))) return false;
-
-        D3D11_RASTERIZER_DESC rd{};
-        rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE;
-        dev->CreateRasterizerState(&rd, &rastNoScissor);
-        rd.ScissorEnable = TRUE;
-        dev->CreateRasterizerState(&rd, &rastScissor);
-
-        // Dummy 1x1 SDF on t1
-        float z[2] = { 0.0f, 0.0f };
-        D3D11_TEXTURE2D_DESC td{};
-        td.Width = td.Height = 1; td.MipLevels = 1; td.ArraySize = 1;
-        td.Format = DXGI_FORMAT_R32G32_FLOAT; td.SampleDesc.Count = 1;
-        td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        D3D11_SUBRESOURCE_DATA init{ z, sizeof(z), 0 };
-        dev->CreateTexture2D(&td, &init, &texSdf);
-        dev->CreateShaderResourceView(texSdf, nullptr, &srvSdf);
-
-        baseDir = ExeDir();
-        shaderPath = baseDir + L"\\glass.hlsl";
-        if (!GetFileModTime(shaderPath, lastShaderTime)) shaderPath = baseDir + L"\\..\\shader\\glass.hlsl";
-        hasShaderTime = GetFileModTime(shaderPath, lastShaderTime);
-        if (!LoadGlassShaders(false)) return false;
-
-        UINT sw = headless ? width : StageWidth();
-        CreateBackdropRT(sw, height);
-        BuildTextOverlayTexture(sw, height);
-        ResetLayout();
-
-        QueryPerformanceFrequency(&freq);
-        QueryPerformanceCounter(&lastTick);
-        return true;
-    }
-
-    void ResetLayout() {
-        float sw = static_cast<float>(StageWidth());
-        float sh = static_cast<float>(height);
-        float d = DpiScale();
-        slabCx = sw * 0.50f;
-        slabCy = sh * 0.45f;
-        pillCx = sw * 0.50f;
-        pillCy = sh - 62.0f * d;
-        bubCx  = sw * 0.72f;
-        bubCy  = sh * 0.25f;
-    }
-
-    void ApplyPreset(int idx) {
-        presetIdx = std::clamp(idx, 0, 3);
-        tgt = kPresets[presetIdx].st;
-        SyncControlsFromTarget();
-        Toast(std::wstring(L"Preset: ") + kPresets[presetIdx].name);
-    }
-
-    void DrawGlassPiece(float cx, float cy, float gw, float gh, float radius,
-                        float refract, float edge, float chroma, float tintStr,
-                        float blur, float shOp, float shSoft, float fx,
-                        float shape, float bubbleTailY, float glow, float gx, float gy) {
-        float sw = static_cast<float>(StageWidth());
-        float sh = static_cast<float>(height);
-        float d = DpiScale();
-        float margin = 90.0f * d;
-        float l = std::fmax(0.0f, cx - gw * 0.5f - margin);
-        float t = std::fmax(0.0f, cy - gh * 0.5f - margin);
-        float r = std::fmin(sw, cx + gw * 0.5f + margin);
-        float b = std::fmin(sh, cy + gh * 0.5f + margin);
-        if (r <= l || b <= t) return;
-
-        GlassParams gp{};
-        gp.uA[0] = sw; gp.uA[1] = sh; gp.uA[2] = cx; gp.uA[3] = cy;
-        gp.uB[0] = gw; gp.uB[1] = gh;
-        gp.uC[0] = sw; gp.uC[1] = sh; gp.uC[2] = d;  gp.uC[3] = animTime;
-        gp.uD[0] = refract; gp.uD[1] = edge; gp.uD[2] = chroma; gp.uD[3] = tintStr;
-        gp.uE[0] = 0.0f; gp.uE[1] = radius; gp.uE[2] = shOp; gp.uE[3] = shSoft;
-        gp.uF[0] = 1.0f; gp.uF[1] = 1.0f; gp.uF[2] = 1.0f; gp.uF[3] = 1.0f;
-        gp.uG[0] = l; gp.uG[1] = t; gp.uG[2] = r; gp.uG[3] = b;
-        gp.uH[0] = 0.0f; gp.uH[1] = 4.0f; gp.uH[2] = margin; gp.uH[3] = 1.0f;
-        gp.uI[0] = shape; gp.uI[1] = 1.0f; gp.uI[2] = blur; gp.uI[3] = 0.0f;
-        if (shape > 2.5f) {
-            gp.uJ[0] = 0.0f; gp.uJ[1] = bubbleTailY; gp.uJ[2] = 1.0f; gp.uJ[3] = 0.0f;
         } else {
-            gp.uJ[0] = glow; gp.uJ[1] = gx; gp.uJ[2] = gy; gp.uJ[3] = std::fmax(gw, 60.0f);
+            for (size_t i = 0; i < std::min<size_t>(6, index.size()); ++i) matches.push_back(&index[i]);
         }
-        gp.uK[0] = fx; gp.uK[1] = 1.0f; gp.uK[2] = 1.0f; gp.uK[3] = 0.0f;
-
-        D3D11_MAPPED_SUBRESOURCE ms{};
-        if (SUCCEEDED(ctx->Map(cbParams, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) {
-            std::memcpy(ms.pData, &gp, sizeof(gp));
-            ctx->Unmap(cbParams, 0);
-        }
-        D3D11_RECT sc{ static_cast<LONG>(l), static_cast<LONG>(t), static_cast<LONG>(r), static_cast<LONG>(b) };
-        ctx->RSSetScissorRects(1, &sc);
-        ctx->Draw(3, 0);
-    }
-
-    void Render(bool present = true) {
-        if (!ctx || !rtv || !rtvBack || !srvBack || !vsGlass || !psGlass) return;
-
-        LARGE_INTEGER now{};
-        QueryPerformanceCounter(&now);
-        float dt = static_cast<float>(now.QuadPart - lastTick.QuadPart) / static_cast<float>(freq.QuadPart);
-        lastTick = now;
-        dt = std::clamp(dt, 0.0f, 0.05f);
-        if (animate) animTime += dt;
-
-        // FPS counter
-        frameAccum++;
-        fpsTimer += dt;
-        if (fpsTimer >= 0.5f) {
-            fps = static_cast<float>(frameAccum) / fpsTimer;
-            frameAccum = 0; fpsTimer = 0.0f;
-            UpdateStatusText();
-        }
-        if (toastTimer > 0.0f) toastTimer = std::fmax(0.0f, toastTimer - dt);
-
-        // Smooth exponential morphing of glass parameters
-        float k = 1.0f - expf(-dt * 12.0f);
-        cur.w            = Lerp(cur.w,            tgt.w,            k);
-        cur.h            = Lerp(cur.h,            tgt.h,            k);
-        cur.radius       = Lerp(cur.radius,       tgt.radius,       k);
-        cur.refraction   = Lerp(cur.refraction,   tgt.refraction,   k);
-        cur.edge         = Lerp(cur.edge,         tgt.edge,         k);
-        cur.chroma       = Lerp(cur.chroma,       tgt.chroma,       k);
-        cur.tintStrength = Lerp(cur.tintStrength, tgt.tintStrength, k);
-        cur.blur         = Lerp(cur.blur,         tgt.blur,         k);
-        cur.shadowOp     = Lerp(cur.shadowOp,     tgt.shadowOp,     k);
-        cur.shadowSoft   = Lerp(cur.shadowSoft,   tgt.shadowSoft,   k);
-
-        UINT sw = StageWidth();
-        float fsw = static_cast<float>(sw), fsh = static_cast<float>(height), d = DpiScale();
-
-        // Pass 1: render animated GPU backdrop into mipmapped offscreen RT
-        D3D11_VIEWPORT vp{ 0, 0, fsw, fsh, 0.0f, 1.0f };
-        ctx->RSSetViewports(1, &vp);
-        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ctx->IASetInputLayout(nullptr);
-        ctx->OMSetRenderTargets(1, &rtvBack, nullptr);
-        ctx->RSSetState(rastNoScissor);
-        ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
-
-        BackdropParams bp{ { fsw, fsh, animTime, static_cast<float>(bgMode) } };
-        D3D11_MAPPED_SUBRESOURCE ms{};
-        if (SUCCEEDED(ctx->Map(cbBg, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) {
-            std::memcpy(ms.pData, &bp, sizeof(bp));
-            ctx->Unmap(cbBg, 0);
-        }
-        ctx->VSSetShader(vsBg, nullptr, 0);
-        ctx->PSSetShader(psBg, nullptr, 0);
-        ctx->PSSetConstantBuffers(0, 1, &cbBg);
-        ctx->Draw(3, 0);
-
-        // Blend editorial "BLAST UI" text into backdrop so glass visibly refracts the typography!
-        if (srvLabel) {
-            ctx->OMSetBlendState(blendPremul, nullptr, 0xFFFFFFFF);
-            ctx->VSSetShader(vsCopy, nullptr, 0);
-            ctx->PSSetShader(psCopy, nullptr, 0);
-            ctx->PSSetShaderResources(0, 1, &srvLabel);
-            ctx->PSSetSamplers(0, 1, &sampler);
-            ctx->Draw(3, 0);
-        }
-
-        // Unbind SRV & generate mipmaps for cheap wide Gaussian blur
-        ID3D11ShaderResourceView* nullSrvs[2] = { nullptr, nullptr };
-        ctx->PSSetShaderResources(0, 2, nullSrvs);
-        ctx->GenerateMips(srvBack);
-
-        // Pass 2: copy backdrop to swapchain backbuffer
-        ctx->OMSetRenderTargets(1, &rtv, nullptr);
-        ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
-        ctx->VSSetShader(vsCopy, nullptr, 0);
-        ctx->PSSetShader(psCopy, nullptr, 0);
-        ctx->PSSetShaderResources(0, 1, &srvBack);
-        ctx->PSSetSamplers(0, 1, &sampler);
-        ctx->Draw(3, 0);
-
-        // Pass 3: render live liquid-glass elements via MIT shader/glass.hlsl
-        ctx->RSSetState(rastScissor);
-        ctx->OMSetBlendState(blendPremul, nullptr, 0xFFFFFFFF);
-        ctx->VSSetShader(vsGlass, nullptr, 0);
-        ctx->PSSetShader(psGlass, nullptr, 0);
-        ctx->PSSetConstantBuffers(0, 1, &cbParams);
-        ID3D11ShaderResourceView* srvs[2] = { srvBack, srvSdf };
-        ctx->PSSetShaderResources(0, 2, srvs);
-        ctx->PSSetSamplers(0, 1, &sampler);
-
-        // Extra decorative dock pill & speech bubble showcase multiple shader modes simultaneously
-        if (showExtra) {
-            pillCx = fsw * 0.50f;
-            pillCy = fsh - 56.0f * d;
-            DrawGlassPiece(pillCx, pillCy, std::fmin(fsw - 60.0f * d, 430.0f * d), 56.0f * d, 28.0f,
-                           1.9f, 6.0f, 0.02f, 0.08f, 4.0f, 0.22f, 10.0f, 1.3f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-            DrawGlassPiece(bubCx, bubCy, 138.0f * d, 38.0f * d, 19.0f,
-                           1.1f, 5.0f, 0.03f, 0.0f, 4.0f, 0.16f, 6.0f, 9.3f, 3.0f, 7.5f, 0.0f, 0.0f, 0.0f);
-        }
-
-        // Main interactive liquid-glass lens slab
-        DrawGlassPiece(slabCx, slabCy, cur.w * d, cur.h * d, cur.radius,
-                       cur.refraction, cur.edge, cur.chroma, cur.tintStrength, cur.blur,
-                       cur.shadowOp, cur.shadowSoft, cur.fx, 0.0f, 0.0f,
-                       pressGlow, pressX, pressY);
-
-        ctx->PSSetShaderResources(0, 2, nullSrvs);
-        if (present) swap->Present(1, 0);
-    }
-
-    std::wstring BuildPresetJson() const {
-        wchar_t buf[512]{};
-        swprintf_s(buf,
-            L"{\r\n  \"app\": \"BLAST UI\",\r\n  \"developer\": \"Udaykiran Jammula\",\r\n  \"preset\": \"%s\",\r\n"
-            L"  \"refraction\": %.2f,\r\n  \"edgeThickness\": %.2f,\r\n  \"backgroundBlur\": %.2f,\r\n"
-            L"  \"colourSplit\": %.3f,\r\n  \"whiteTint\": %.2f,\r\n  \"cornerRadius\": %.0f\r\n}",
-            kPresets[presetIdx].name, tgt.refraction, tgt.edge, tgt.blur,
-            tgt.chroma, tgt.tintStrength, tgt.radius);
-        return buf;
-    }
-
-    void UpdateStatusText() {
-        if (!statusText) return;
-        wchar_t buf[512]{};
-        swprintf_s(buf, L"FPS: %.0f  \u2022  %s\r\nGPU: %s\r\n%s",
-                   fps, shaderStatus.c_str(), gpuName.c_str(),
-                   toastTimer > 0.0f ? toastMsg.c_str() : L"Keys: 1-4 Presets | B Backdrop | Tab Panel | F11 Fullscreen");
-        SetWindowTextW(statusText, buf);
-    }
-
-    void SyncControlsFromTarget() {
-        if (!panel) return;
-        syncingUi = true;
-        auto setS = [&](int idx, int val, const wchar_t* fmt, float display) {
-            SendMessageW(sliders[idx], TBM_SETPOS, TRUE, val);
-            wchar_t b[64]{}; swprintf_s(b, fmt, display);
-            SetWindowTextW(labels[idx], b);
-        };
-        setS(0, static_cast<int>(std::lround(tgt.refraction * 20.0f)),   L"Refraction: %.2f",      tgt.refraction);
-        setS(1, static_cast<int>(std::lround(tgt.edge * 2.0f)),          L"Edge thickness: %.1f",  tgt.edge);
-        setS(2, static_cast<int>(std::lround(tgt.blur * 2.0f)),          L"Background blur: %.1f", tgt.blur);
-        setS(3, static_cast<int>(std::lround(tgt.chroma * 500.0f)),      L"Colour split: %.3f",    tgt.chroma);
-        setS(4, static_cast<int>(std::lround(tgt.tintStrength * 100.f)), L"White tint: %.2f",      tgt.tintStrength);
-        setS(5, static_cast<int>(std::lround(tgt.radius)),               L"Corner radius: %.0f",   tgt.radius);
-        if (btnBg) {
-            std::wstring bt = L"Backdrop: "; bt += kBackdropNames[bgMode];
-            SetWindowTextW(btnBg, bt.c_str());
-        }
-        if (btnPause) SetWindowTextW(btnPause, animate ? L"Pause Motion" : L"Play Motion");
-        syncingUi = false;
     }
 
     void ShowAbout() {
         std::wstring msg =
-            L"BLAST UI by Udaykiran Jammula\n"
-            L"Version " + std::wstring(kAppVersion) + L" (Native Direct3D 11 Liquid Glass Studio)\n\n"
-            L"GPU: " + gpuName + L"\n"
-            L"Shader status: " + shaderStatus + L"\n"
-            L"Active preset: " + std::wstring(kPresets[presetIdx].name) + L"\n"
-            L"Backdrop: " + std::wstring(kBackdropNames[bgMode]) + L"\n\n"
-            L"Built from the MIT-licensed liquid-glass HLSL shader derived from BubuOS\n"
-            L"(Copyright (c) 2026 hellomyfriend19). See LICENSE and NOTICE.md.\n\n"
-            L"Note: This executable is an original MIT-licensed D3D11 Liquid Glass Studio,\n"
-            L"not the closed-source BubuOS Windows taskbar-replacement shell.";
-        MessageBoxW(hwnd, msg.c_str(), L"About BLAST UI", MB_OK | MB_ICONINFORMATION);
+            std::wstring(kAppFullName) + L"\n"
+            L"Version " + kAppVersion + L" (Native Liquid Glass Desktop Shell)\n\n"
+            L"GPU: " + gfx.gpuName + L"\n"
+            L"Desktop Capture: " + (gfx.usingLiveCapture ? L"DXGI Desktop Duplication (live)" : L"Fallback ambient wallpaper") + L"\n"
+            L"Shader: " + gfx.shaderStatus + L" (preset: " + P().name + L")\n\n"
+            L"Shortcuts:\n"
+            L"  Alt + Space        Quick Search & Calculator\n"
+            L"  Ctrl + Alt + T     Toggle Windows Taskbar\n"
+            L"  Ctrl + Alt + Shift + Q   Quit & Restore Taskbar\n\n"
+            L"Built from scratch in MIT C++ / Direct3D 11 / Direct2D / DirectComposition\n"
+            L"using the MIT-licensed glass.hlsl shader derived from BubuOS\n"
+            L"(Copyright (c) 2026 hellomyfriend19). See LICENSE and NOTICE.md.";
+        MessageBoxW(sMenu.hwnd, msg.c_str(), L"About BLAST UI", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
     }
 
-    void ToggleFullscreen() {
-        if (!fullscreen) {
-            GetWindowPlacement(hwnd, &savedPlacement);
-            MONITORINFO mi{ sizeof(mi) };
-            GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &mi);
-            SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-            SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
-                         mi.rcMonitor.right - mi.rcMonitor.left,
-                         mi.rcMonitor.bottom - mi.rcMonitor.top,
-                         SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-            fullscreen = true;
-        } else {
-            SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-            SetWindowPlacement(hwnd, &savedPlacement);
-            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-            fullscreen = false;
+    void ShowContextMenu(HWND owner, POINT screenPt) {
+        HMENU m = CreatePopupMenu();
+        AppendMenuW(m, MF_STRING, CMD_SEARCH, L"Quick Search\tAlt+Space");
+        AppendMenuW(m, MF_STRING | (showPanel ? MF_CHECKED : 0), CMD_PANEL, L"Quick Panel");
+        AppendMenuW(m, MF_STRING | (showWidgets ? MF_CHECKED : 0), CMD_WIDGETS, L"Desktop Widgets");
+        AppendMenuW(m, MF_STRING | (hideTaskbar ? MF_CHECKED : 0), CMD_TASKBAR, L"Hide Windows Taskbar\tCtrl+Alt+T");
+        AppendMenuW(m, MF_STRING | (darkMode ? MF_CHECKED : 0), CMD_DARK, L"Windows Dark Mode");
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        for (int i = 0; i < 4; ++i)
+            AppendMenuW(m, MF_STRING | (presetIdx == i ? MF_CHECKED : 0), CMD_PRESET_0 + i,
+                        (std::wstring(L"Glass Style: ") + kPresets[i].name).c_str());
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING, CMD_SETTINGS, L"Windows Settings");
+        AppendMenuW(m, MF_STRING, CMD_TASKMGR,  L"Task Manager");
+        AppendMenuW(m, MF_STRING, CMD_SNIP,     L"Screenshot (Snipping Tool)");
+        AppendMenuW(m, MF_STRING, CMD_RELOAD,   L"Reload glass.hlsl");
+        AppendMenuW(m, MF_STRING, CMD_ABOUT,    L"About BLAST UI...");
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING, CMD_QUIT,     L"Quit BLAST UI\tCtrl+Alt+Shift+Q");
+        SetForegroundWindow(owner);
+        TrackPopupMenu(m, TPM_RIGHTBUTTON, screenPt.x, screenPt.y, 0, owner, nullptr);
+        DestroyMenu(m);
+    }
+
+    // ---------- Shared Direct2D Drawing Helpers ----------
+    void FillRound(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r, D2D1_COLOR_F col) {
+        ID2D1SolidColorBrush* br = nullptr;
+        if (SUCCEEDED(dc->CreateSolidColorBrush(col, &br))) {
+            dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), br);
+            br->Release();
+        }
+    }
+    void StrokeRound(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r, D2D1_COLOR_F col, float sw = 1.0f) {
+        ID2D1SolidColorBrush* br = nullptr;
+        if (SUCCEEDED(dc->CreateSolidColorBrush(col, &br))) {
+            dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), br, sw);
+            br->Release();
+        }
+    }
+    void DrawTxt(ID2D1DeviceContext* dc, const std::wstring& s, IDWriteTextFormat* fmt,
+                 float x, float y, float w, float h, D2D1_COLOR_F col) {
+        if (!fmt || s.empty()) return;
+        ID2D1SolidColorBrush* br = nullptr;
+        if (SUCCEEDED(dc->CreateSolidColorBrush(col, &br))) {
+            dc->DrawTextW(s.c_str(), static_cast<UINT32>(s.size()), fmt, D2D1::RectF(x, y, x + w, y + h), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            br->Release();
         }
     }
 
-    void LayoutPanel() {
-        if (!panel) return;
-        if (!showPanel) { ShowWindow(panel, SW_HIDE); return; }
-        int pw = PanelWidthPx();
-        SetWindowPos(panel, nullptr, width - pw, 0, pw, height, SWP_NOZORDER | SWP_SHOWWINDOW);
+    // ---------- 1. Render Top Liquid-Glass Menu Bar ----------
+    void RenderMenuBar(GlassSurface& s, float ox, float oy, bool present = true) {
+        float W = static_cast<float>(s.w), H = static_cast<float>(s.h);
+        float px = 10.f * dpr, py = 4.f * dpr, pw = W - 20.f * dpr, ph = H - 8.f * dpr;
+        gfx.BeginGlassPass(s);
+        gfx.DrawGlassRect(s, px, py, pw, ph, 14.f, ox, oy, dpr, P(), 0.98f, 0.24f, 10.f, 0, 0, 0, 1.0f);
+        gfx.EndGlassPass();
+
+        auto* dc = s.d2dCtx;
+        dc->SetTarget(s.d2dTarget);
+        dc->BeginDraw();
+        // Subtle crisp glass rim
+        StrokeRound(dc, px + 0.5f, py + 0.5f, pw - 1.f, ph - 1.f, 14.f * dpr, D2D1::ColorF(1, 1, 1, 0.22f), 1.f);
+
+        // Left: Monogram + Active App + Menu links
+        FillRound(dc, px + 10 * dpr, py + 5 * dpr, 20 * dpr, 20 * dpr, 6 * dpr, D2D1::ColorF(0.10f, 0.48f, 0.95f, 0.94f));
+        if (gfx.fMenuBold) gfx.fMenuBold->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        DrawTxt(dc, L"B", gfx.fMenuBold, px + 10 * dpr, py + 5 * dpr, 20 * dpr, 20 * dpr, D2D1::ColorF(1, 1, 1, 1));
+        if (gfx.fMenuBold) gfx.fMenuBold->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        DrawTxt(dc, activeTitle, gfx.fMenuBold, px + 38 * dpr, py, 200 * dpr, ph, D2D1::ColorF(1, 1, 1, 0.95f));
+        DrawTxt(dc, L"Search",  gfx.fMenu, px + 240 * dpr, py, 56 * dpr, ph, D2D1::ColorF(0.92f, 0.96f, 1.f, 0.86f));
+        DrawTxt(dc, L"Panel",   gfx.fMenu, px + 300 * dpr, py, 50 * dpr, ph, D2D1::ColorF(0.92f, 0.96f, 1.f, 0.86f));
+        DrawTxt(dc, L"Widgets", gfx.fMenu, px + 354 * dpr, py, 64 * dpr, ph, D2D1::ColorF(0.92f, 0.96f, 1.f, 0.86f));
+        DrawTxt(dc, L"Help",    gfx.fMenu, px + 422 * dpr, py, 44 * dpr, ph, D2D1::ColorF(0.92f, 0.96f, 1.f, 0.86f));
+
+        // Right: System status icons + Live Clock
+        SYSTEMTIME st{}; GetLocalTime(&st);
+        const wchar_t* days[] = { L"Sun",L"Mon",L"Tue",L"Wed",L"Thu",L"Fri",L"Sat" };
+        const wchar_t* mons[] = { L"",L"Jan",L"Feb",L"Mar",L"Apr",L"May",L"Jun",L"Jul",L"Aug",L"Sep",L"Oct",L"Nov",L"Dec" };
+        wchar_t clk[64]{};
+        swprintf_s(clk, L"%s %s %d  %02d:%02d", days[st.wDayOfWeek], mons[st.wMonth], st.wDay, st.wHour, st.wMinute);
+        DrawTxt(dc, clk, gfx.fMenuBold, W - 168 * dpr, py, 146 * dpr, ph, D2D1::ColorF(1, 1, 1, 0.96f));
+
+        if (stats.batteryPct >= 0) {
+            wchar_t bat[32]{}; swprintf_s(bat, L"%d%%", stats.batteryPct);
+            DrawTxt(dc, bat, gfx.fSmall, W - 214 * dpr, py, 44 * dpr, ph, D2D1::ColorF(0.88f, 0.95f, 1.f, 0.92f));
+        }
+        // Subtle MDL2 icons: Wi-Fi, Volume, Search
+        DrawTxt(dc, L"\uE701", gfx.fIcon, W - 246 * dpr, py, 24 * dpr, ph, D2D1::ColorF(1, 1, 1, 0.90f));
+        DrawTxt(dc, muted ? L"\uE74F" : L"\uE767", gfx.fIcon, W - 274 * dpr, py, 24 * dpr, ph, D2D1::ColorF(1, 1, 1, 0.90f));
+        DrawTxt(dc, L"\uE721", gfx.fIcon, W - 302 * dpr, py, 24 * dpr, ph, D2D1::ColorF(1, 1, 1, 0.90f));
+
+        dc->EndDraw();
+        dc->SetTarget(nullptr);
+        if (present) s.swap->Present(0, 0);
     }
 
-    bool CreatePanel(HINSTANCE hInst) {
-        panelBrush = CreateSolidBrush(RGB(12, 28, 44));
-        cardBrush  = CreateSolidBrush(RGB(18, 40, 62));
+    // ---------- 2. Render Floating Bottom Liquid-Glass Dock ----------
+    void RenderDock(GlassSurface& s, float ox, float oy, bool present = true) {
+        float W = static_cast<float>(s.w), H = static_cast<float>(s.h);
+        int n = static_cast<int>(dock.size());
+        float baseIcon = 48.f * dpr, gap = 10.f * dpr, padX = 18.f * dpr;
+        float dockH = 68.f * dpr;
+        float dockW = n * baseIcon + (n - 1) * gap + padX * 2;
+        float dockX = (W - dockW) * 0.5f;
+        float dockY = H - dockH - 12.f * dpr;
 
-        float d = DpiScale();
-        auto S = [&](int v) { return static_cast<int>(v * d); };
-        uiFont     = CreateFontW(-S(14), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-        uiFontBold = CreateFontW(-S(15), 0, 0, 0, FW_BOLD,   FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+        gfx.BeginGlassPass(s);
+        gfx.DrawGlassRect(s, dockX, dockY, dockW, dockH, 22.f, ox, oy, dpr, P(), 0.98f, 0.16f, -1.f, 0, 0, 0, 1.0f);
+        gfx.EndGlassPass();
 
-        WNDCLASSEXW pc{ sizeof(pc) };
-        pc.lpfnWndProc = PanelProc;
-        pc.hInstance = hInst;
-        pc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        pc.hbrBackground = panelBrush;
-        pc.lpszClassName = kPanelClass;
-        RegisterClassExW(&pc);
+        auto* dc = s.d2dCtx;
+        dc->SetTarget(s.d2dTarget);
+        dc->BeginDraw();
+        StrokeRound(dc, dockX + 0.5f, dockY + 0.5f, dockW - 1.f, dockH - 1.f, 22.f * dpr, D2D1::ColorF(1, 1, 1, 0.28f), 1.2f);
 
-        panel = CreateWindowExW(0, kPanelClass, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
-                                width - PanelWidthPx(), 0, PanelWidthPx(), height, hwnd, nullptr, hInst, nullptr);
-        if (!panel) return false;
+        for (int i = 0; i < n; ++i) {
+            auto& it = dock[i];
+            float cx = dockX + padX + i * (baseIcon + gap) + baseIcon * 0.5f;
+            float sz = baseIcon * it.scale;
+            float ix = cx - sz * 0.5f;
+            float iy = dockY + dockH - 12.f * dpr - sz - it.bounce * dpr;
 
-        auto makeCtrl = [&](const wchar_t* cls, const wchar_t* txt, DWORD style, int x, int y, int w, int h, UINT id, HFONT f) {
-            HWND c = CreateWindowExW(0, cls, txt, WS_CHILD | WS_VISIBLE | style, S(x), S(y), S(w), S(h),
-                                     panel, reinterpret_cast<HMENU>(static_cast<uintptr_t>(id)), hInst, nullptr);
-            SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
-            return c;
+            DrawDockIconOrBadge(dc, it, ix, iy, sz);
+            // Active indicator dot for Explorer & hovered item
+            if (i == 0 || i == dockHover) {
+                FillRound(dc, cx - 2.5f * dpr, dockY + dockH - 7.f * dpr, 5.f * dpr, 5.f * dpr, 2.5f * dpr,
+                          D2D1::ColorF(1, 1, 1, i == dockHover ? 1.f : 0.72f));
+            }
+            // Hover tooltip pill above magnified icon
+            if (i == dockHover) {
+                float tw = 96.f * dpr, th = 24.f * dpr;
+                float tx = cx - tw * 0.5f, ty = iy - th - 10.f * dpr;
+                FillRound(dc, tx, ty, tw, th, 12.f * dpr, D2D1::ColorF(0.05f, 0.12f, 0.20f, 0.82f));
+                StrokeRound(dc, tx, ty, tw, th, 12.f * dpr, D2D1::ColorF(1, 1, 1, 0.22f), 1.f);
+                if (gfx.fSmall) {
+                    gfx.fSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                    DrawTxt(dc, it.label, gfx.fSmall, tx, ty, tw, th, D2D1::ColorF(1, 1, 1, 0.96f));
+                    gfx.fSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                }
+            }
+        }
+
+        dc->EndDraw();
+        dc->SetTarget(nullptr);
+        if (present) s.swap->Present(0, 0);
+    }
+
+    // ---------- 3. Render Desktop Glass Widgets (Clock + System Telemetry) ----------
+    void RenderWidgets(GlassSurface& s, float ox, float oy, bool present = true) {
+        float W = static_cast<float>(s.w), pad = 10.f * dpr;
+        float cw = W - pad * 2, h1 = 114.f * dpr, h2 = 102.f * dpr;
+        float y1 = pad, y2 = y1 + h1 + 12.f * dpr;
+
+        gfx.BeginGlassPass(s);
+        gfx.DrawGlassRect(s, pad, y1, cw, h1, 22.f, ox, oy, dpr, P(), 0.98f, 0.10f, 8.f, 0, 0, 0, 3.0f);
+        gfx.DrawGlassRect(s, pad, y2, cw, h2, 22.f, ox, oy, dpr, P(), 0.98f, 0.10f, 8.f, 0, 0, 0, 3.0f);
+        gfx.EndGlassPass();
+
+        SYSTEMTIME st{}; GetLocalTime(&st);
+        const wchar_t* days[] = { L"Sunday",L"Monday",L"Tuesday",L"Wednesday",L"Thursday",L"Friday",L"Saturday" };
+        const wchar_t* mons[] = { L"",L"January",L"February",L"March",L"April",L"May",L"June",L"July",L"August",L"September",L"October",L"November",L"December" };
+        wchar_t hm[16]{}, dt[64]{};
+        swprintf_s(hm, L"%02d:%02d", st.wHour, st.wMinute);
+        swprintf_s(dt, L"%s, %s %d", days[st.wDayOfWeek], mons[st.wMonth], st.wDay);
+
+        auto* dc = s.d2dCtx;
+        dc->SetTarget(s.d2dTarget);
+        dc->BeginDraw();
+        StrokeRound(dc, pad + 0.5f, y1 + 0.5f, cw - 1, h1 - 1, 22.f * dpr, D2D1::ColorF(1, 1, 1, 0.24f), 1.f);
+        DrawTxt(dc, hm, gfx.fClock, pad, y1 + 12 * dpr, cw, 58 * dpr, D2D1::ColorF(1, 1, 1, 0.97f));
+        DrawTxt(dc, dt, gfx.fDate,  pad, y1 + 72 * dpr, cw, 26 * dpr, D2D1::ColorF(0.86f, 0.94f, 1.f, 0.88f));
+
+        StrokeRound(dc, pad + 0.5f, y2 + 0.5f, cw - 1, h2 - 1, 22.f * dpr, D2D1::ColorF(1, 1, 1, 0.24f), 1.f);
+        DrawTxt(dc, L"SYSTEM STATUS", gfx.fSmall, pad + 16 * dpr, y2 + 12 * dpr, cw - 32 * dpr, 18 * dpr, D2D1::ColorF(0.68f, 0.88f, 1.f, 0.88f));
+
+        auto drawBar = [&](const wchar_t* label, int pct, float by, D2D1_COLOR_F fill) {
+            wchar_t t[32]{}; swprintf_s(t, L"%s  %d%%", label, pct);
+            DrawTxt(dc, t, gfx.fSmall, pad + 16 * dpr, by, 100 * dpr, 16 * dpr, D2D1::ColorF(1, 1, 1, 0.92f));
+            float bx = pad + 92 * dpr, bw = cw - 110 * dpr, bh = 7 * dpr;
+            FillRound(dc, bx, by + 5 * dpr, bw, bh, 3.5f * dpr, D2D1::ColorF(1, 1, 1, 0.16f));
+            FillRound(dc, bx, by + 5 * dpr, bw * (std::clamp(pct, 0, 100) / 100.f), bh, 3.5f * dpr, fill);
+        };
+        drawBar(L"CPU", stats.cpuPct, y2 + 38 * dpr, D2D1::ColorF(0.32f, 0.82f, 0.96f, 0.95f));
+        drawBar(L"RAM", stats.ramPct, y2 + 64 * dpr, D2D1::ColorF(0.45f, 0.92f, 0.72f, 0.95f));
+        dc->EndDraw();
+        dc->SetTarget(nullptr);
+        if (present) s.swap->Present(0, 0);
+    }
+
+    // ---------- 4. Render Quick Panel (Control Center) ----------
+    void RenderQuickPanel(GlassSurface& s, float ox, float oy, bool present = true) {
+        float W = static_cast<float>(s.w), pad = 10.f * dpr, gap = 10.f * dpr;
+        float tw = (W - pad * 2 - gap) * 0.5f, th = 58.f * dpr;
+        gfx.BeginGlassPass(s);
+        // Header/tiles/volume card drawn inside one crisp dark liquid-glass container (shader kit layer 3)
+        gfx.DrawGlassRect(s, pad, pad, W - pad * 2, static_cast<float>(s.h) - pad * 2, 24.f, ox, oy, dpr, P(), 0.99f, 0.18f, 16.f, 0, 0, 0, 3.0f);
+        gfx.EndGlassPass();
+
+        auto* dc = s.d2dCtx;
+        dc->SetTarget(s.d2dTarget);
+        dc->BeginDraw();
+        StrokeRound(dc, pad + 0.5f, pad + 0.5f, W - pad * 2 - 1, static_cast<float>(s.h) - pad * 2 - 1, 24.f * dpr, D2D1::ColorF(1, 1, 1, 0.25f), 1.f);
+
+        DrawTxt(dc, L"Quick Panel", gfx.fTitle, pad + 18 * dpr, pad + 12 * dpr, 160 * dpr, 24 * dpr, D2D1::ColorF(1, 1, 1, 0.97f));
+        DrawTxt(dc, L"BLAST UI", gfx.fSmall, W - pad - 80 * dpr, pad + 14 * dpr, 64 * dpr, 20 * dpr, D2D1::ColorF(0.66f, 0.86f, 1.f, 0.85f));
+
+        auto tile = [&](int col, int row, const wchar_t* title, const wchar_t* sub, bool active) {
+            float x = pad + 14 * dpr + col * (tw - 14 * dpr + gap * 0.5f);
+            float y = pad + 44 * dpr + row * (th + gap);
+            float w = tw - 14 * dpr;
+            D2D1_COLOR_F bg = active ? D2D1::ColorF(0.06f, 0.44f, 0.96f, 0.88f) : D2D1::ColorF(1, 1, 1, 0.12f);
+            FillRound(dc, x, y, w, th, 15.f * dpr, bg);
+            StrokeRound(dc, x, y, w, th, 15.f * dpr, D2D1::ColorF(1, 1, 1, active ? 0.35f : 0.14f), 1.f);
+            DrawTxt(dc, title, gfx.fMenuBold, x + 12 * dpr, y + 10 * dpr, w - 20 * dpr, 20 * dpr, D2D1::ColorF(1, 1, 1, 0.98f));
+            DrawTxt(dc, sub,   gfx.fSmall,    x + 12 * dpr, y + 30 * dpr, w - 20 * dpr, 18 * dpr, D2D1::ColorF(0.90f, 0.95f, 1.f, 0.82f));
+        };
+        tile(0, 0, L"Dark Mode",   darkMode ? L"On" : L"Off",           darkMode);
+        tile(1, 0, L"Taskbar",     hideTaskbar ? L"Hidden" : L"Visible", hideTaskbar);
+        tile(0, 1, L"Widgets",     showWidgets ? L"Shown" : L"Hidden",   showWidgets);
+        tile(1, 1, L"Glass Style", P().name,                             true);
+
+        // Volume slider card
+        float vx = pad + 14 * dpr, vy = pad + 44 * dpr + 2 * (th + gap) + 4 * dpr;
+        float vw = W - pad * 2 - 28 * dpr, vh = 62 * dpr;
+        FillRound(dc, vx, vy, vw, vh, 15.f * dpr, D2D1::ColorF(1, 1, 1, 0.11f));
+        StrokeRound(dc, vx, vy, vw, vh, 15.f * dpr, D2D1::ColorF(1, 1, 1, 0.14f), 1.f);
+        wchar_t vt[40]{}; swprintf_s(vt, muted ? L"Sound (Muted)" : L"Sound  %d%%", static_cast<int>(std::lround(vol * 100)));
+        DrawTxt(dc, vt, gfx.fMenuBold, vx + 12 * dpr, vy + 8 * dpr, vw - 24 * dpr, 20 * dpr, D2D1::ColorF(1, 1, 1, 0.95f));
+        float sx = vx + 12 * dpr, sy = vy + 36 * dpr, sw = vw - 24 * dpr, sh = 12 * dpr;
+        FillRound(dc, sx, sy, sw, sh, 6 * dpr, D2D1::ColorF(1, 1, 1, 0.22f));
+        FillRound(dc, sx, sy, std::fmax(12 * dpr, sw * vol), sh, 6 * dpr, D2D1::ColorF(1, 1, 1, muted ? 0.4f : 0.94f));
+
+        // Bottom action strip
+        float ay = vy + vh + 12 * dpr, aw = (vw - gap * 2) / 3.f, ah = 36 * dpr;
+        const wchar_t* acts[3] = { L"Settings", L"Task Mgr", L"Quit" };
+        for (int i = 0; i < 3; ++i) {
+            float ax = vx + i * (aw + gap);
+            FillRound(dc, ax, ay, aw, ah, 12.f * dpr, i == 2 ? D2D1::ColorF(0.85f, 0.24f, 0.24f, 0.78f) : D2D1::ColorF(1, 1, 1, 0.13f));
+            if (gfx.fSmall) {
+                gfx.fSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                DrawTxt(dc, acts[i], gfx.fSmall, ax, ay, aw, ah, D2D1::ColorF(1, 1, 1, 0.96f));
+                gfx.fSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+            }
+        }
+        dc->EndDraw();
+        dc->SetTarget(nullptr);
+        if (present) s.swap->Present(0, 0);
+    }
+
+    // ---------- 5. Render Quick Search (Spotlight) ----------
+    void RenderSearch(GlassSurface& s, float ox, float oy, bool present = true) {
+        float W = static_cast<float>(s.w), H = static_cast<float>(s.h), pad = 12.f * dpr;
+        gfx.BeginGlassPass(s);
+        gfx.DrawGlassRect(s, pad, pad, W - pad * 2, H - pad * 2, 24.f, ox, oy, dpr, P(), 0.99f, 0.18f, 18.f, 0, 0, 0, 3.0f);
+        gfx.EndGlassPass();
+
+        auto* dc = s.d2dCtx;
+        dc->SetTarget(s.d2dTarget);
+        dc->BeginDraw();
+        StrokeRound(dc, pad + 0.5f, pad + 0.5f, W - pad * 2 - 1, H - pad * 2 - 1, 24.f * dpr, D2D1::ColorF(1, 1, 1, 0.28f), 1.2f);
+
+        // Input row
+        DrawTxt(dc, L"\uE721", gfx.fIcon, pad + 18 * dpr, pad + 14 * dpr, 28 * dpr, 36 * dpr, D2D1::ColorF(0.85f, 0.94f, 1.f, 0.9f));
+        std::wstring disp = query.empty() ? L"Search apps, actions, or type math (e.g. 15% of 80)..." : query;
+        D2D1_COLOR_F qcol = query.empty() ? D2D1::ColorF(0.82f, 0.90f, 0.96f, 0.62f) : D2D1::ColorF(1, 1, 1, 0.98f);
+        DrawTxt(dc, disp, gfx.fSearch, pad + 52 * dpr, pad + 12 * dpr, W - pad * 2 - 72 * dpr, 40 * dpr, qcol);
+        FillRound(dc, pad + 16 * dpr, pad + 58 * dpr, W - pad * 2 - 32 * dpr, 1.f, 0.5f, D2D1::ColorF(1, 1, 1, 0.16f));
+
+        float ry = pad + 68 * dpr;
+        if (!mathResult.empty()) {
+            FillRound(dc, pad + 14 * dpr, ry, W - pad * 2 - 28 * dpr, 46 * dpr, 12.f * dpr, D2D1::ColorF(0.06f, 0.44f, 0.96f, 0.72f));
+            DrawTxt(dc, L"=  " + mathResult, gfx.fSearch, pad + 28 * dpr, ry + 2 * dpr, W - pad * 2 - 56 * dpr, 42 * dpr, D2D1::ColorF(1, 1, 1, 1));
+            ry += 54 * dpr;
+        }
+        int rowIdx = 0;
+        for (const auto* e : matches) {
+            if (ry + 44 * dpr > H - pad - 8 * dpr) break;
+            if (rowIdx == searchSel && mathResult.empty()) {
+                FillRound(dc, pad + 14 * dpr, ry, W - pad * 2 - 28 * dpr, 40 * dpr, 11.f * dpr, D2D1::ColorF(1, 1, 1, 0.16f));
+            }
+            DrawTxt(dc, e->name, gfx.fTitle, pad + 26 * dpr, ry + 2 * dpr, W * 0.58f, 36 * dpr, D2D1::ColorF(1, 1, 1, 0.96f));
+            DrawTxt(dc, e->subtitle, gfx.fSmall, W - pad - 140 * dpr, ry + 4 * dpr, 120 * dpr, 32 * dpr, D2D1::ColorF(0.80f, 0.90f, 0.98f, 0.72f));
+            ry += 42 * dpr;
+            rowIdx++;
+        }
+        dc->EndDraw();
+        dc->SetTarget(nullptr);
+        if (present) s.swap->Present(0, 0);
+    }
+
+    // ---------- Export Real Preview Composite BMP (for --preview-shot) ----------
+    bool SavePreviewBmp(const std::wstring& outPath) {
+        UINT W = 1280, H = 720;
+        dpr = 1.0f;
+        gfx.EnsureDesktopTex(W, H);
+        gfx.FillFallbackDesktop(0.2f);
+        presetIdx = 1; // Liquid glass showcase
+        query = L"15% of 80";
+        UpdateSearchResults();
+        stats.cpuPct = 18; stats.ramPct = 46; stats.batteryPct = 88;
+        activeTitle = L"BLAST UI";
+
+        // Create single offscreen BGRA target
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = W; td.Height = H; td.MipLevels = 1; td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_RENDER_TARGET;
+        ID3D11Texture2D* canvas = nullptr;
+        if (FAILED(gfx.dev->CreateTexture2D(&td, nullptr, &canvas))) return false;
+
+        GlassSurface tmp{};
+        tmp.w = W; tmp.h = H; tmp.backbuf = canvas;
+        gfx.dev->CreateRenderTargetView(canvas, nullptr, &tmp.rtv);
+        IDXGISurface* xs = nullptr;
+        canvas->QueryInterface(IID_PPV_ARGS(&xs));
+        gfx.d2dDev->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &tmp.d2dCtx);
+        D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        tmp.d2dCtx->CreateBitmapFromDxgiSurface(xs, &bp, &tmp.d2dTarget);
+        xs->Release();
+        LoadDockIcons(tmp.d2dCtx);
+
+        // Start from fallback desktop wallpaper (CopySubresourceRegion copies mip 0 even when texDesktop has a full mip chain!)
+        gfx.ctx->CopySubresourceRegion(canvas, 0, 0, 0, 0, gfx.texDesktop, 0, nullptr);
+
+        // Composite all 5 shell components with real shader/glass.hlsl refraction!
+        auto drawPanel = [&](float x, float y, float w, float h, float r, float tint, float blur, float fx = 8.f) {
+            D3D11_VIEWPORT vp{ 0, 0, static_cast<float>(W), static_cast<float>(H), 0, 1 };
+            gfx.ctx->RSSetViewports(1, &vp);
+            gfx.ctx->OMSetRenderTargets(1, &tmp.rtv, nullptr);
+            gfx.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            gfx.ctx->IASetInputLayout(nullptr);
+            gfx.ctx->RSSetState(gfx.rastScissor);
+            gfx.ctx->OMSetBlendState(gfx.blendPremul, nullptr, 0xFFFFFFFF);
+            gfx.ctx->VSSetShader(gfx.vsGlass, nullptr, 0);
+            gfx.ctx->PSSetShader(gfx.psGlass, nullptr, 0);
+            gfx.ctx->PSSetConstantBuffers(0, 1, &gfx.cbParams);
+            ID3D11ShaderResourceView* srvs[2] = { gfx.srvDesktop, gfx.srvSdf };
+            gfx.ctx->PSSetShaderResources(0, 2, srvs);
+            gfx.ctx->PSSetSamplers(0, 1, &gfx.sampler);
+            gfx.DrawGlassRect(tmp, x, y, w, h, r, 0, 0, 1.f, P(), 1.f, tint, blur, 0, 0, 0, fx);
+            gfx.EndGlassPass();
         };
 
-        int y = 16;
-        makeCtrl(L"STATIC", L"BLAST UI STUDIO", SS_LEFT, 18, y, 256, 22, 0, uiFontBold); y += 22;
-        makeCtrl(L"STATIC", L"by Udaykiran Jammula \u2022 v2.0", SS_LEFT, 18, y, 256, 18, 0, uiFont); y += 28;
-        makeCtrl(L"STATIC", L"PRESETS (KEYS 1-4)", SS_LEFT, 18, y, 256, 18, 0, uiFontBold); y += 22;
+        // Top menu bar (shader kit layer 1 = translucent liquid glass bar)
+        drawPanel(12, 6, W - 24.f, 30, 14, 0.12f, 10, 1.0f);
+        // Desktop widgets (left, shader kit layer 3 = dark liquid glass card with inner specular)
+        drawPanel(28, 64, 240, 114, 22, 0.10f, 8, 3.0f);
+        drawPanel(28, 190, 240, 102, 22, 0.10f, 8, 3.0f);
+        // Calendar widget (left bottom)
+        drawPanel(28, 304, 240, 148, 22, 0.10f, 8, 3.0f);
+        // Quick Panel (right, shader kit layer 3 = crisp frosted liquid glass)
+        drawPanel(W - 318.f, 64, 290, 304, 24, 0.18f, 16, 3.0f);
+        // Quick Search (center, shader kit layer 3 = spotlight liquid glass)
+        drawPanel((W - 520.f) * 0.5f, 250, 520, 212, 24, 0.18f, 18, 3.0f);
+        // Bottom glass dock (shader kit layer 1 = authentic Dock liquid glass!)
+        int n = static_cast<int>(dock.size());
+        float dw = n * 48.f + (n - 1) * 10.f + 36.f, dh = 68.f, dx = (W - dw) * 0.5f, dy = H - dh - 14.f;
+        drawPanel(dx, dy, dw, dh, 22, 0.10f, 6, 1.0f);
 
-        presetBtns[0] = makeCtrl(L"BUTTON", L"1. Slab",       BS_PUSHBUTTON,  18, y, 124, 30, IDC_BTN_SLAB,  uiFont);
-        presetBtns[1] = makeCtrl(L"BUTTON", L"2. Water drop", BS_PUSHBUTTON, 150, y, 124, 30, IDC_BTN_DROP,  uiFont); y += 36;
-        presetBtns[2] = makeCtrl(L"BUTTON", L"3. Frosted",    BS_PUSHBUTTON,  18, y, 124, 30, IDC_BTN_FROST, uiFont);
-        presetBtns[3] = makeCtrl(L"BUTTON", L"4. Prism",      BS_PUSHBUTTON, 150, y, 124, 30, IDC_BTN_PRISM, uiFont); y += 44;
+        // Draw crisp Direct2D typography + real Windows icons on top
+        auto* dc = tmp.d2dCtx;
+        dc->SetTarget(tmp.d2dTarget);
+        dc->BeginDraw();
 
-        makeCtrl(L"STATIC", L"SHADER PARAMETERS", SS_LEFT, 18, y, 256, 18, 0, uiFontBold); y += 24;
+        // Menu bar text
+        StrokeRound(dc, 12.5f, 6.5f, W - 25.f, 29, 14, D2D1::ColorF(1, 1, 1, 0.28f), 1.f);
+        FillRound(dc, 22, 11, 20, 20, 6, D2D1::ColorF(0.10f, 0.48f, 0.95f, 0.96f));
+        gfx.fMenuBold->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        DrawTxt(dc, L"B", gfx.fMenuBold, 22, 11, 20, 20, D2D1::ColorF(1, 1, 1, 1));
+        gfx.fMenuBold->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        DrawTxt(dc, L"BLAST UI", gfx.fMenuBold, 50, 6, 120, 30, D2D1::ColorF(1, 1, 1, 0.96f));
+        DrawTxt(dc, L"Search    Panel    Widgets    Help", gfx.fMenu, 140, 6, 260, 30, D2D1::ColorF(0.92f, 0.96f, 1.f, 0.86f));
+        DrawTxt(dc, L"\uE721   \uE767   \uE701", gfx.fIcon, W - 290.f, 6, 100, 30, D2D1::ColorF(1, 1, 1, 0.92f));
+        DrawTxt(dc, L"Wed Dec 30  14:40", gfx.fMenuBold, W - 172.f, 6, 148, 30, D2D1::ColorF(1, 1, 1, 0.96f));
 
-        struct SliderDef { UINT id; int lo, hi; };
-        const SliderDef defs[6] = {
-            { IDC_SLIDER_REFRACT, 0, 160 },
-            { IDC_SLIDER_EDGE,    2,  80 },
-            { IDC_SLIDER_BLUR,    0,  60 },
-            { IDC_SLIDER_CHROMA,  0,  60 },
-            { IDC_SLIDER_TINT,    0, 100 },
-            { IDC_SLIDER_RADIUS,  0,  75 },
+        // Widgets text
+        StrokeRound(dc, 28.5f, 64.5f, 239, 113, 22, D2D1::ColorF(1, 1, 1, 0.26f), 1.f);
+        DrawTxt(dc, L"14:40", gfx.fClock, 28, 76, 240, 56, D2D1::ColorF(1, 1, 1, 0.98f));
+        DrawTxt(dc, L"Wednesday, December 30", gfx.fDate, 28, 136, 240, 24, D2D1::ColorF(0.88f, 0.95f, 1.f, 0.90f));
+        StrokeRound(dc, 28.5f, 190.5f, 239, 101, 22, D2D1::ColorF(1, 1, 1, 0.26f), 1.f);
+        DrawTxt(dc, L"SYSTEM STATUS", gfx.fSmall, 46, 204, 200, 18, D2D1::ColorF(0.70f, 0.88f, 1.f, 0.90f));
+        DrawTxt(dc, L"CPU  18%", gfx.fSmall, 46, 230, 90, 16, D2D1::ColorF(1, 1, 1, 0.94f));
+        FillRound(dc, 122, 235, 126, 7, 3.5f, D2D1::ColorF(1, 1, 1, 0.16f));
+        FillRound(dc, 122, 235, 126 * 0.18f, 7, 3.5f, D2D1::ColorF(0.32f, 0.82f, 0.96f, 0.95f));
+        DrawTxt(dc, L"RAM  46%", gfx.fSmall, 46, 256, 90, 16, D2D1::ColorF(1, 1, 1, 0.94f));
+        FillRound(dc, 122, 261, 126, 7, 3.5f, D2D1::ColorF(1, 1, 1, 0.16f));
+        FillRound(dc, 122, 261, 126 * 0.46f, 7, 3.5f, D2D1::ColorF(0.45f, 0.92f, 0.72f, 0.95f));
+
+        // Mini Calendar widget text (December 2026)
+        StrokeRound(dc, 28.5f, 304.5f, 239, 147, 22, D2D1::ColorF(1, 1, 1, 0.20f), 1.f);
+        DrawTxt(dc, L"DECEMBER 2026", gfx.fSmall, 46, 316, 160, 18, D2D1::ColorF(0.60f, 0.86f, 1.f, 0.95f));
+        const wchar_t* dow[7] = { L"S",L"M",L"T",L"W",L"T",L"F",L"S" };
+        gfx.fSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        for (int c = 0; c < 7; ++c) DrawTxt(dc, dow[c], gfx.fSmall, 40 + c * 31.f, 338, 28, 16, D2D1::ColorF(0.82f, 0.90f, 0.96f, 0.70f));
+        int day = 1;
+        for (int r = 0; r < 5 && day <= 31; ++r) {
+            for (int c = 0; c < 7 && day <= 31; ++c) {
+                if (r == 0 && c < 2) continue;
+                float cx = 40 + c * 31.f, cy = 357 + r * 18.f;
+                if (day == 30) FillRound(dc, cx + 2, cy, 24, 17, 8.5f, D2D1::ColorF(0.06f, 0.46f, 0.98f, 0.95f));
+                DrawTxt(dc, std::to_wstring(day), gfx.fSmall, cx, cy, 28, 17,
+                        day == 30 ? D2D1::ColorF(1, 1, 1, 1) : D2D1::ColorF(1, 1, 1, 0.88f));
+                day++;
+            }
+        }
+        gfx.fSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+        // Quick Panel text
+        float qx = W - 318.f, qy = 64.f;
+        StrokeRound(dc, qx + 0.5f, qy + 0.5f, 289, 303, 24, D2D1::ColorF(1, 1, 1, 0.26f), 1.f);
+        DrawTxt(dc, L"Quick Panel", gfx.fTitle, qx + 18, qy + 12, 160, 24, D2D1::ColorF(1, 1, 1, 0.98f));
+        DrawTxt(dc, L"v3.0", gfx.fSmall, qx + 244, qy + 15, 36, 18, D2D1::ColorF(0.75f, 0.90f, 1.f, 0.85f));
+        auto qtile = [&](int c, int r, const wchar_t* t, const wchar_t* sub, bool on) {
+            float tx = qx + 14 + c * 136, ty = qy + 44 + r * 66;
+            FillRound(dc, tx, ty, 126, 56, 14, on ? D2D1::ColorF(0.06f, 0.44f, 0.96f, 0.88f) : D2D1::ColorF(1, 1, 1, 0.13f));
+            DrawTxt(dc, t, gfx.fMenuBold, tx + 12, ty + 10, 104, 18, D2D1::ColorF(1, 1, 1, 0.98f));
+            DrawTxt(dc, sub, gfx.fSmall, tx + 12, ty + 29, 104, 16, D2D1::ColorF(0.90f, 0.95f, 1.f, 0.84f));
         };
-        for (int i = 0; i < 6; ++i) {
-            labels[i]  = makeCtrl(L"STATIC", L"", SS_LEFT, 18, y, 256, 18, 0, uiFont); y += 18;
-            sliders[i] = makeCtrl(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_NOTICKS, 14, y, 264, 24, defs[i].id, uiFont);
-            SendMessageW(sliders[i], TBM_SETRANGE, TRUE, MAKELPARAM(defs[i].lo, defs[i].hi));
-            y += 32;
+        qtile(0, 0, L"Dark Mode", L"On", true);
+        qtile(1, 0, L"Taskbar", L"Hidden", true);
+        qtile(0, 1, L"Widgets", L"Shown", true);
+        qtile(1, 1, L"Glass Style", L"Liquid", true);
+        FillRound(dc, qx + 14, qy + 182, 262, 60, 14, D2D1::ColorF(1, 1, 1, 0.12f));
+        DrawTxt(dc, L"Sound  72%", gfx.fMenuBold, qx + 26, qy + 190, 160, 20, D2D1::ColorF(1, 1, 1, 0.95f));
+        FillRound(dc, qx + 26, qy + 218, 238, 12, 6, D2D1::ColorF(1, 1, 1, 0.22f));
+        FillRound(dc, qx + 26, qy + 218, 238 * 0.72f, 12, 6, D2D1::ColorF(1, 1, 1, 0.95f));
+        for (int i = 0; i < 3; ++i) {
+            const wchar_t* lbls[3] = { L"Settings", L"Task Mgr", L"Quit" };
+            FillRound(dc, qx + 14 + i * 90, qy + 254, 82, 34, 11, i == 2 ? D2D1::ColorF(0.85f, 0.24f, 0.24f, 0.82f) : D2D1::ColorF(1, 1, 1, 0.14f));
+            gfx.fSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            DrawTxt(dc, lbls[i], gfx.fSmall, qx + 14 + i * 90, qy + 254, 82, 34, D2D1::ColorF(1, 1, 1, 0.96f));
+            gfx.fSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
         }
-        y += 6;
-        btnBg    = makeCtrl(L"BUTTON", L"Backdrop: Caustics", BS_PUSHBUTTON, 18, y, 256, 30, IDC_BTN_BG, uiFont); y += 36;
-        btnPause = makeCtrl(L"BUTTON", L"Pause Motion",       BS_PUSHBUTTON, 18, y, 124, 30, IDC_BTN_PAUSE, uiFont);
-        makeCtrl(L"BUTTON", L"Copy JSON",   BS_PUSHBUTTON, 150, y, 124, 30, IDC_BTN_COPY,   uiFont); y += 36;
-        makeCtrl(L"BUTTON", L"Reload HLSL", BS_PUSHBUTTON,  18, y, 124, 30, IDC_BTN_RELOAD, uiFont);
-        makeCtrl(L"BUTTON", L"Reset View",  BS_PUSHBUTTON, 150, y, 124, 30, IDC_BTN_RESET,  uiFont); y += 36;
-        makeCtrl(L"BUTTON", L"About BLAST UI (F1)", BS_PUSHBUTTON, 18, y, 256, 30, IDC_BTN_ABOUT, uiFont); y += 44;
 
-        statusText = makeCtrl(L"STATIC", L"Initializing...", SS_LEFT, 18, y, 256, 92, 0, uiFont);
-        SyncControlsFromTarget();
-        UpdateStatusText();
-        return true;
-    }
+        // Quick Search text
+        float sx = (W - 520.f) * 0.5f, sy = 250.f;
+        StrokeRound(dc, sx + 0.5f, sy + 0.5f, 519, 211, 24, D2D1::ColorF(1, 1, 1, 0.30f), 1.2f);
+        DrawTxt(dc, L"\uE721", gfx.fIcon, sx + 20, sy + 14, 28, 36, D2D1::ColorF(0.86f, 0.94f, 1.f, 0.92f));
+        DrawTxt(dc, L"15% of 80", gfx.fSearch, sx + 54, sy + 12, 420, 40, D2D1::ColorF(1, 1, 1, 0.98f));
+        FillRound(dc, sx + 16, sy + 58, 488, 1, 0.5f, D2D1::ColorF(1, 1, 1, 0.18f));
+        FillRound(dc, sx + 16, sy + 68, 488, 46, 12, D2D1::ColorF(0.06f, 0.44f, 0.96f, 0.78f));
+        DrawTxt(dc, L"=  12", gfx.fSearch, sx + 30, sy + 70, 440, 42, D2D1::ColorF(1, 1, 1, 1));
+        DrawTxt(dc, L"Calculator", gfx.fTitle, sx + 28, sy + 122, 300, 34, D2D1::ColorF(1, 1, 1, 0.94f));
+        DrawTxt(dc, L"Windows App", gfx.fSmall, sx + 390, sy + 122, 110, 34, D2D1::ColorF(0.82f, 0.90f, 0.98f, 0.74f));
+        DrawTxt(dc, L"File Explorer", gfx.fTitle, sx + 28, sy + 160, 300, 34, D2D1::ColorF(1, 1, 1, 0.90f));
+        DrawTxt(dc, L"Windows App", gfx.fSmall, sx + 390, sy + 160, 110, 34, D2D1::ColorF(0.82f, 0.90f, 0.98f, 0.74f));
 
-    static LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-
-    bool RunSelfTest() {
-        for (int p = 0; p < 4; ++p) {
-            presetIdx = p;
-            cur = tgt = kPresets[p].st;
-            bgMode = p % 3;
-            Render(false);
+        // Bottom dock icons
+        StrokeRound(dc, dx + 0.5f, dy + 0.5f, dw - 1, dh - 1, 22, D2D1::ColorF(1, 1, 1, 0.34f), 1.2f);
+        for (int i = 0; i < n; ++i) {
+            float sc = (i == 2) ? 1.26f : (i == 1 || i == 3 ? 1.12f : 1.0f);
+            float sz = 48.f * sc;
+            float cx = dx + 18.f + i * 58.f + 24.f;
+            float ix = cx - sz * 0.5f, iy = dy + dh - 14.f - sz;
+            DrawDockIconOrBadge(dc, dock[i], ix, iy, sz);
+            if (i == 0 || i == 2) FillRound(dc, cx - 2.5f, dy + dh - 8.f, 5.f, 5.f, 2.5f, D2D1::ColorF(1, 1, 1, 0.95f));
         }
-        ID3D11Texture2D* bb = nullptr;
-        if (FAILED(swap->GetBuffer(0, IID_PPV_ARGS(&bb)))) return false;
-        D3D11_TEXTURE2D_DESC td{}; bb->GetDesc(&td);
-        td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ; td.MiscFlags = 0;
+
+        dc->EndDraw();
+        dc->SetTarget(nullptr);
+
+        // Readback -> save uncompressed 32-bit top-down BMP
+        td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         ID3D11Texture2D* stage = nullptr;
-        if (FAILED(dev->CreateTexture2D(&td, nullptr, &stage))) { SafeRelease(bb); return false; }
-        ctx->CopyResource(stage, bb);
-        SafeRelease(bb);
-        D3D11_MAPPED_SUBRESOURCE ms{};
         bool ok = false;
-        if (SUCCEEDED(ctx->Map(stage, 0, D3D11_MAP_READ, 0, &ms))) {
-            auto* row = static_cast<uint8_t*>(ms.pData) + static_cast<size_t>(height / 2) * ms.RowPitch;
-            UINT sx = StageWidth() / 2;
-            uint8_t r = row[sx * 4 + 0], g = row[sx * 4 + 1], b = row[sx * 4 + 2], a = row[sx * 4 + 3];
-            ok = (a == 255) && (r + g + b > 20);
-            ctx->Unmap(stage, 0);
+        if (SUCCEEDED(gfx.dev->CreateTexture2D(&td, nullptr, &stage))) {
+            gfx.ctx->CopyResource(stage, canvas);
+            D3D11_MAPPED_SUBRESOURCE ms{};
+            if (SUCCEEDED(gfx.ctx->Map(stage, 0, D3D11_MAP_READ, 0, &ms))) {
+                BITMAPFILEHEADER bfh{}; BITMAPINFOHEADER bih{};
+                bfh.bfType = 0x4D42;
+                bfh.bfOffBits = sizeof(bfh) + sizeof(bih);
+                bfh.bfSize = bfh.bfOffBits + W * H * 4;
+                bih.biSize = sizeof(bih); bih.biWidth = static_cast<LONG>(W);
+                bih.biHeight = -static_cast<LONG>(H); bih.biPlanes = 1; bih.biBitCount = 32;
+                std::vector<uint8_t> out(W * H * 4);
+                int nonzero = 0;
+                for (UINT y = 0; y < H; ++y) {
+                    const auto* src = static_cast<const uint8_t*>(ms.pData) + y * ms.RowPitch;
+                    std::memcpy(out.data() + y * W * 4, src, W * 4);
+                    if (y == H / 2) nonzero += src[(W / 2) * 4 + 0] + src[(W / 2) * 4 + 1] + src[(W / 2) * 4 + 2];
+                }
+                gfx.ctx->Unmap(stage, 0);
+                if (!outPath.empty()) {
+                    std::ofstream f(outPath, std::ios::binary);
+                    f.write(reinterpret_cast<const char*>(&bfh), sizeof(bfh));
+                    f.write(reinterpret_cast<const char*>(&bih), sizeof(bih));
+                    f.write(reinterpret_cast<const char*>(out.data()), out.size());
+                    ok = f.good() && nonzero > 0;
+                } else {
+                    ok = (nonzero > 0);
+                }
+            }
+            SafeRel(stage);
         }
-        SafeRelease(stage);
+        SafeRel(tmp.d2dTarget); SafeRel(tmp.d2dCtx); SafeRel(tmp.rtv); SafeRel(canvas);
         return ok;
     }
 
     void Cleanup() {
-        SafeRelease(srvSdf); SafeRelease(texSdf);
-        SafeRelease(srvLabel); SafeRelease(texLabel);
-        SafeRelease(srvBack); SafeRelease(rtvBack); SafeRelease(texBack);
-        SafeRelease(rastScissor); SafeRelease(rastNoScissor);
-        SafeRelease(blendPremul); SafeRelease(sampler);
-        SafeRelease(cbBg); SafeRelease(cbParams);
-        SafeRelease(psGlass); SafeRelease(vsGlass);
-        SafeRelease(psCopy); SafeRelease(vsCopy);
-        SafeRelease(psBg); SafeRelease(vsBg);
-        SafeRelease(rtv); SafeRelease(swap);
-        SafeRelease(ctx); SafeRelease(dev);
-        if (uiFont) { DeleteObject(uiFont); uiFont = nullptr; }
-        if (uiFontBold) { DeleteObject(uiFontBold); uiFontBold = nullptr; }
-        if (panelBrush) { DeleteObject(panelBrush); panelBrush = nullptr; }
-        if (cardBrush) { DeleteObject(cardBrush); cardBrush = nullptr; }
+        if (hideTaskbar) SetTaskbarVisible(true);
+        for (auto& it : dock) SafeRel(it.bmp);
+        sSearch.ReleaseAll(); sPanel.ReleaseAll(); sWidget.ReleaseAll(); sDock.ReleaseAll(); sMenu.ReleaseAll();
+        audio.Release();
+        gfx.Cleanup();
+        if (watchdog) { TerminateProcess(watchdog, 0); CloseHandle(watchdog); watchdog = nullptr; }
     }
 };
 
-App gApp;
+ShellApp g;
 
-LRESULT CALLBACK App::PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+// ---------- Window Procedures ----------
+LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-    case WM_CTLCOLORSTATIC: {
-        HDC hdc = reinterpret_cast<HDC>(wp);
-        SetTextColor(hdc, RGB(224, 240, 250));
-        SetBkColor(hdc, RGB(12, 28, 44));
-        return reinterpret_cast<LRESULT>(gApp.panelBrush);
-    }
-    case WM_HSCROLL:
-        if (!gApp.syncingUi) {
-            HWND s = reinterpret_cast<HWND>(lp);
-            int pos = static_cast<int>(SendMessageW(s, TBM_GETPOS, 0, 0));
-            if (s == gApp.sliders[0]) gApp.tgt.refraction   = pos / 20.0f;
-            if (s == gApp.sliders[1]) gApp.tgt.edge         = pos / 2.0f;
-            if (s == gApp.sliders[2]) gApp.tgt.blur         = pos / 2.0f;
-            if (s == gApp.sliders[3]) gApp.tgt.chroma       = pos / 500.0f;
-            if (s == gApp.sliders[4]) gApp.tgt.tintStrength = pos / 100.0f;
-            if (s == gApp.sliders[5]) gApp.tgt.radius       = static_cast<float>(pos);
-            gApp.SyncControlsFromTarget();
-        }
+    case WM_LBUTTONUP: {
+        float x = static_cast<float>(GET_X_LPARAM(lp));
+        float px = 10.f * g.dpr;
+        if (x > px + 236 * g.dpr && x < px + 298 * g.dpr) g.ToggleSearch();
+        else if (x > px + 298 * g.dpr && x < px + 352 * g.dpr) g.TogglePanel();
+        else if (x > px + 352 * g.dpr && x < px + 418 * g.dpr) g.ToggleWidgets();
+        else if (x > px + 418 * g.dpr && x < px + 468 * g.dpr) g.ShowAbout();
+        else if (x > g.sMenu.w - 306 * g.dpr && x < g.sMenu.w - 276 * g.dpr) g.ToggleSearch();
+        else if (x > g.sMenu.w - 276 * g.dpr) g.TogglePanel();
         return 0;
+    }
+    case WM_RBUTTONUP: { POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }; ClientToScreen(hwnd, &pt); g.ShowContextMenu(hwnd, pt); return 0; }
     case WM_COMMAND:
         switch (LOWORD(wp)) {
-        case IDC_BTN_SLAB:   gApp.ApplyPreset(0); break;
-        case IDC_BTN_DROP:   gApp.ApplyPreset(1); break;
-        case IDC_BTN_FROST:  gApp.ApplyPreset(2); break;
-        case IDC_BTN_PRISM:  gApp.ApplyPreset(3); break;
-        case IDC_BTN_BG:     gApp.bgMode = (gApp.bgMode + 1) % 3; gApp.SyncControlsFromTarget(); break;
-        case IDC_BTN_PAUSE:  gApp.animate = !gApp.animate; gApp.SyncControlsFromTarget(); break;
-        case IDC_BTN_COPY:   CopyTextToClipboard(gApp.hwnd, gApp.BuildPresetJson()); gApp.Toast(L"Preset JSON copied!"); gApp.UpdateStatusText(); break;
-        case IDC_BTN_RELOAD: gApp.LoadGlassShaders(true); gApp.UpdateStatusText(); break;
-        case IDC_BTN_RESET:  gApp.ResetLayout(); gApp.ApplyPreset(0); break;
-        case IDC_BTN_ABOUT:  gApp.ShowAbout(); break;
+        case CMD_SEARCH:   g.ToggleSearch(); break;
+        case CMD_PANEL:    g.TogglePanel(); break;
+        case CMD_WIDGETS:  g.ToggleWidgets(); break;
+        case CMD_TASKBAR:  g.ToggleTaskbar(); break;
+        case CMD_DARK:     g.darkMode = !g.darkMode; SetSystemDarkMode(g.darkMode); break;
+        case CMD_PRESET_0: case CMD_PRESET_1: case CMD_PRESET_2: case CMD_PRESET_3: g.presetIdx = LOWORD(wp) - CMD_PRESET_0; break;
+        case CMD_SETTINGS: g.LaunchTarget(L"ms-settings:"); break;
+        case CMD_TASKMGR:  g.LaunchTarget(L"taskmgr.exe"); break;
+        case CMD_SNIP:     g.LaunchTarget(L"ms-screenclip:"); break;
+        case CMD_RELOAD:   g.gfx.LoadShaders(true); break;
+        case CMD_ABOUT:    g.ShowAbout(); break;
+        case CMD_QUIT:     PostQuitMessage(0); break;
         }
-        SetFocus(gApp.hwnd);
         return 0;
+    case WM_HOTKEY:
+        if (wp == HOTKEY_SEARCH) g.ToggleSearch();
+        else if (wp == HOTKEY_TBAR) g.ToggleTaskbar();
+        else if (wp == HOTKEY_QUIT) PostQuitMessage(0);
+        return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+LRESULT CALLBACK DockProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-    case WM_SIZE: {
-        UINT nw = LOWORD(lp), nh = HIWORD(lp);
-        if (gApp.swap && nw >= 64 && nh >= 64 && wp != SIZE_MINIMIZED) {
-            gApp.width = nw; gApp.height = nh;
-            gApp.LayoutPanel();
-            gApp.ReleaseRT();
-            gApp.swap->ResizeBuffers(0, nw, nh, DXGI_FORMAT_UNKNOWN, 0);
-            gApp.CreateRT();
-            UINT sw = gApp.StageWidth();
-            gApp.CreateBackdropRT(sw, nh);
-            gApp.BuildTextOverlayTexture(sw, nh);
-            gApp.slabCx = std::clamp(gApp.slabCx, 60.0f, static_cast<float>(sw) - 60.0f);
-            gApp.slabCy = std::clamp(gApp.slabCy, 60.0f, static_cast<float>(nh) - 60.0f);
-            gApp.bubCx  = std::clamp(gApp.bubCx,  60.0f, static_cast<float>(sw) - 60.0f);
-            gApp.bubCy  = std::clamp(gApp.bubCy,  40.0f, static_cast<float>(nh) - 80.0f);
+    case WM_MOUSEMOVE: {
+        g.dockMouse = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (!g.dockMouseIn) {
+            g.dockMouseIn = true;
+            TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
+            TrackMouseEvent(&tme);
         }
         return 0;
     }
-    case WM_LBUTTONDOWN: {
-        float x = static_cast<float>(GET_X_LPARAM(lp));
-        float y = static_cast<float>(GET_Y_LPARAM(lp));
-        float d = gApp.DpiScale();
-        if (gApp.showExtra && std::fabs(x - gApp.bubCx) < 75.0f * d && std::fabs(y - gApp.bubCy) < 28.0f * d) {
-            gApp.dragTarget = 2;
-            gApp.dragOffX = gApp.bubCx - x;
-            gApp.dragOffY = gApp.bubCy - y;
-        } else {
-            gApp.dragTarget = 1;
-            gApp.dragOffX = gApp.slabCx - x;
-            gApp.dragOffY = gApp.slabCy - y;
-            gApp.pressGlow = 0.85f;
-            gApp.pressX = x - gApp.slabCx;
-            gApp.pressY = y - gApp.slabCy;
+    case WM_MOUSELEAVE: g.dockMouseIn = false; g.dockHover = -1; return 0;
+    case WM_LBUTTONUP:
+        if (g.dockHover >= 0 && g.dockHover < static_cast<int>(g.dock.size())) {
+            g.dock[g.dockHover].bounceV = 220.f;
+            g.LaunchTarget(g.dock[g.dockHover].target);
         }
+        return 0;
+    case WM_RBUTTONUP: { POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }; ClientToScreen(hwnd, &pt); g.ShowContextMenu(g.sMenu.hwnd, pt); return 0; }
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+LRESULT CALLBACK WidgetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_LBUTTONDOWN:
+        g.draggingWidget = true;
+        g.widgetDragOff = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         SetCapture(hwnd);
         return 0;
-    }
     case WM_MOUSEMOVE:
-        if (gApp.dragTarget != 0) {
-            float x = static_cast<float>(GET_X_LPARAM(lp));
-            float y = static_cast<float>(GET_Y_LPARAM(lp));
-            if (gApp.dragTarget == 2) {
-                gApp.bubCx = x + gApp.dragOffX;
-                gApp.bubCy = y + gApp.dragOffY;
-            } else {
-                gApp.slabCx = x + gApp.dragOffX;
-                gApp.slabCy = y + gApp.dragOffY;
-                gApp.pressX = x - gApp.slabCx;
-                gApp.pressY = y - gApp.slabCy;
-            }
+        if (g.draggingWidget) {
+            POINT pt{}; GetCursorPos(&pt);
+            g.widgetX = pt.x - g.widgetDragOff.x;
+            g.widgetY = pt.y - g.widgetDragOff.y;
+            SetWindowPos(hwnd, nullptr, g.widgetX, g.widgetY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         return 0;
-    case WM_LBUTTONUP:
-        if (gApp.dragTarget != 0) {
-            gApp.dragTarget = 0;
-            gApp.pressGlow = 0.0f;
-            ReleaseCapture();
+    case WM_LBUTTONUP: if (g.draggingWidget) { g.draggingWidget = false; ReleaseCapture(); } return 0;
+    case WM_RBUTTONUP: { POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }; ClientToScreen(hwnd, &pt); g.ShowContextMenu(g.sMenu.hwnd, pt); return 0; }
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto handleVol = [&](int mx) {
+        float pad = 10.f * g.dpr, sx = pad + 26 * g.dpr, sw = g.sPanel.w - pad * 2 - 52 * g.dpr;
+        g.vol = std::clamp((mx - sx) / sw, 0.f, 1.f);
+        g.audio.SetVolume(g.vol);
+    };
+    switch (msg) {
+    case WM_LBUTTONDOWN: {
+        float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
+        float pad = 10.f * g.dpr, gap = 10.f * g.dpr, th = 58.f * g.dpr;
+        float vy = pad + 44 * g.dpr + 2 * (th + gap) + 4 * g.dpr;
+        if (y >= vy && y <= vy + 62 * g.dpr) {
+            g.draggingVol = true; SetCapture(hwnd); handleVol(static_cast<int>(x));
+        }
+        return 0;
+    }
+    case WM_MOUSEMOVE: if (g.draggingVol) handleVol(GET_X_LPARAM(lp)); return 0;
+    case WM_LBUTTONUP: {
+        if (g.draggingVol) { g.draggingVol = false; ReleaseCapture(); return 0; }
+        float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
+        float pad = 10.f * g.dpr, gap = 10.f * g.dpr, th = 58.f * g.dpr;
+        float tw = (g.sPanel.w - pad * 2 - gap) * 0.5f;
+        int col = (x > pad + tw) ? 1 : 0;
+        if (y >= pad + 44 * g.dpr && y <= pad + 44 * g.dpr + th) {
+            if (col == 0) { g.darkMode = !g.darkMode; SetSystemDarkMode(g.darkMode); }
+            else g.ToggleTaskbar();
+        } else if (y >= pad + 44 * g.dpr + th + gap && y <= pad + 44 * g.dpr + 2 * th + gap) {
+            if (col == 0) g.ToggleWidgets();
+            else g.presetIdx = (g.presetIdx + 1) % 4;
+        } else if (y >= g.sPanel.h - pad - 50 * g.dpr) {
+            float vx = pad + 14 * g.dpr, vw = g.sPanel.w - pad * 2 - 28 * g.dpr;
+            int idx = static_cast<int>((x - vx) / (vw / 3.f));
+            if (idx == 0) g.LaunchTarget(L"ms-settings:");
+            else if (idx == 1) g.LaunchTarget(L"taskmgr.exe");
+            else if (idx == 2) PostQuitMessage(0);
+        }
+        return 0;
+    }
+    case WM_KEYDOWN: if (wp == VK_ESCAPE) g.TogglePanel(); return 0;
+    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && g.showPanel) { g.showPanel = false; ShowWindow(hwnd, SW_HIDE); } return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_CHAR:
+        if (wp == VK_BACK) { if (!g.query.empty()) g.query.pop_back(); g.UpdateSearchResults(); }
+        else if (wp == VK_RETURN) {
+            if (!g.mathResult.empty()) {
+                if (OpenClipboard(hwnd)) {
+                    EmptyClipboard();
+                    HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE, (g.mathResult.size() + 1) * sizeof(wchar_t));
+                    if (m) { std::memcpy(GlobalLock(m), g.mathResult.c_str(), (g.mathResult.size() + 1) * sizeof(wchar_t)); GlobalUnlock(m); SetClipboardData(CF_UNICODETEXT, m); }
+                    CloseClipboard();
+                }
+                g.ToggleSearch();
+            } else if (g.searchSel >= 0 && g.searchSel < static_cast<int>(g.matches.size())) {
+                std::wstring t = g.matches[g.searchSel]->target;
+                g.ToggleSearch();
+                g.LaunchTarget(t);
+            }
+        } else if (wp >= 32) {
+            g.query.push_back(static_cast<wchar_t>(wp));
+            g.UpdateSearchResults();
         }
         return 0;
     case WM_KEYDOWN:
-        if (wp >= '1' && wp <= '4') gApp.ApplyPreset(static_cast<int>(wp - '1'));
-        else if (wp == 'B') { gApp.bgMode = (gApp.bgMode + 1) % 3; gApp.SyncControlsFromTarget(); }
-        else if (wp == VK_SPACE) { gApp.animate = !gApp.animate; gApp.SyncControlsFromTarget(); }
-        else if (wp == VK_TAB) {
-            gApp.showPanel = !gApp.showPanel;
-            gApp.LayoutPanel();
-            UINT sw = gApp.StageWidth();
-            gApp.CreateBackdropRT(sw, gApp.height);
-            gApp.BuildTextOverlayTexture(sw, gApp.height);
-            gApp.ResetLayout();
-        } else if (wp == 'R') { gApp.LoadGlassShaders(true); gApp.UpdateStatusText(); }
-        else if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000)) { CopyTextToClipboard(hwnd, gApp.BuildPresetJson()); gApp.Toast(L"Preset JSON copied!"); gApp.UpdateStatusText(); }
-        else if (wp == VK_F1) gApp.ShowAbout();
-        else if (wp == VK_F11) gApp.ToggleFullscreen();
-        else if (wp == VK_ESCAPE) { if (gApp.fullscreen) gApp.ToggleFullscreen(); else PostQuitMessage(0); }
+        if (wp == VK_ESCAPE) g.ToggleSearch();
+        else if (wp == VK_DOWN && !g.matches.empty()) g.searchSel = (g.searchSel + 1) % static_cast<int>(g.matches.size());
+        else if (wp == VK_UP && !g.matches.empty()) g.searchSel = (g.searchSel - 1 + static_cast<int>(g.matches.size())) % static_cast<int>(g.matches.size());
         return 0;
-    case WM_RBUTTONUP: {
-        POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-        ClientToScreen(hwnd, &pt);
-        HMENU m = CreatePopupMenu();
-        for (int i = 0; i < 4; ++i)
-            AppendMenuW(m, MF_STRING | (gApp.presetIdx == i ? MF_CHECKED : 0), IDM_PRESET_SLAB + i,
-                        (std::wstring(L"Preset: ") + kPresets[i].name + L"\t" + std::to_wstring(i + 1)).c_str());
-        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        for (int i = 0; i < 3; ++i)
-            AppendMenuW(m, MF_STRING | (gApp.bgMode == i ? MF_CHECKED : 0), IDM_BG_CAUSTICS + i,
-                        (std::wstring(L"Backdrop: ") + kBackdropNames[i]).c_str());
-        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_STRING | (gApp.showPanel ? MF_CHECKED : 0), IDM_TOGGLE_PANEL, L"Controls Panel\tTab");
-        AppendMenuW(m, MF_STRING | (gApp.animate ? MF_CHECKED : 0), IDM_TOGGLE_ANIM, L"Ambient Motion\tSpace");
-        AppendMenuW(m, MF_STRING | (gApp.showExtra ? MF_CHECKED : 0), IDM_TOGGLE_EXTRA, L"Show Dock Pill & Bubble");
-        AppendMenuW(m, MF_STRING | (gApp.fullscreen ? MF_CHECKED : 0), IDM_TOGGLE_FULL, L"Fullscreen\tF11");
-        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_STRING, IDM_COPY_JSON, L"Copy Preset JSON\tCtrl+C");
-        AppendMenuW(m, MF_STRING, IDM_RELOAD_SHADER, L"Reload glass.hlsl\tR");
-        AppendMenuW(m, MF_STRING, IDM_RESET_LAYOUT, L"Reset Layout");
-        AppendMenuW(m, MF_STRING, IDM_ABOUT, L"About BLAST UI...\tF1");
-        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_STRING, IDM_EXIT, L"Exit\tEsc");
-        TrackPopupMenu(m, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, nullptr);
-        DestroyMenu(m);
-        return 0;
-    }
-    case WM_COMMAND:
-        switch (LOWORD(wp)) {
-        case IDM_PRESET_SLAB: case IDM_PRESET_DROP: case IDM_PRESET_FROST: case IDM_PRESET_PRISM:
-            gApp.ApplyPreset(LOWORD(wp) - IDM_PRESET_SLAB); break;
-        case IDM_BG_CAUSTICS: case IDM_BG_BARS: case IDM_BG_GRID:
-            gApp.bgMode = LOWORD(wp) - IDM_BG_CAUSTICS; gApp.SyncControlsFromTarget(); break;
-        case IDM_TOGGLE_PANEL:
-            gApp.showPanel = !gApp.showPanel; gApp.LayoutPanel();
-            gApp.CreateBackdropRT(gApp.StageWidth(), gApp.height);
-            gApp.BuildTextOverlayTexture(gApp.StageWidth(), gApp.height);
-            gApp.ResetLayout();
-            break;
-        case IDM_TOGGLE_ANIM: gApp.animate = !gApp.animate; gApp.SyncControlsFromTarget(); break;
-        case IDM_TOGGLE_EXTRA: gApp.showExtra = !gApp.showExtra; break;
-        case IDM_TOGGLE_FULL: gApp.ToggleFullscreen(); break;
-        case IDM_COPY_JSON: CopyTextToClipboard(hwnd, gApp.BuildPresetJson()); gApp.Toast(L"Preset JSON copied!"); gApp.UpdateStatusText(); break;
-        case IDM_RELOAD_SHADER: gApp.LoadGlassShaders(true); gApp.UpdateStatusText(); break;
-        case IDM_RESET_LAYOUT: gApp.ResetLayout(); break;
-        case IDM_ABOUT: gApp.ShowAbout(); break;
-        case IDM_EXIT: PostQuitMessage(0); break;
-        }
-        return 0;
-    case WM_TIMER:
-        gApp.CheckHotReload();
-        return 0;
-    case WM_DESTROY:
-        PostQuitMessage(0);
-        return 0;
+    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && g.showSearch) { g.showSearch = false; ShowWindow(hwnd, SW_HIDE); } return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-} // namespace
+} // namespace bui
 
-int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int showCmd) {
-    bool selfTest = cmdLine && std::wcsstr(cmdLine, L"--self-test") != nullptr;
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    INITCOMMONCONTROLSEX icc{ sizeof(icc), ICC_BAR_CLASSES };
-    InitCommonControlsEx(&icc);
+int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
+    using namespace bui;
 
-    WNDCLASSEXW wc{ sizeof(wc) };
-    wc.style = CS_HREDRAW | CS_VREDRAW;
-    wc.lpfnWndProc = WndProc;
-    wc.hInstance = hInst;
-    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
-    wc.hIconSm = wc.hIcon;
-    wc.lpszClassName = kWindowClass;
-    RegisterClassExW(&wc);
-
-    RECT rc{ 0, 0, static_cast<LONG>(gApp.width), static_cast<LONG>(gApp.height) };
-    DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
-    AdjustWindowRect(&rc, style, FALSE);
-
-    gApp.hwnd = CreateWindowExW(0, kWindowClass, kWindowTitle, style,
-                                CW_USEDEFAULT, CW_USEDEFAULT,
-                                rc.right - rc.left, rc.bottom - rc.top,
-                                nullptr, nullptr, hInst, nullptr);
-    if (!gApp.hwnd) return 1;
-
-    // Immersive dark title bar & rounded corners on Windows 10/11
-    BOOL dark = TRUE;
-    DwmSetWindowAttribute(gApp.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-    DWORD corner = DWMWCP_ROUND;
-    DwmSetWindowAttribute(gApp.hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
-
-    if (!gApp.InitD3D(selfTest)) {
-        if (!selfTest) MessageBoxW(gApp.hwnd, L"Failed to initialize Direct3D 11 or load glass shader.", kWindowTitle, MB_OK | MB_ICONERROR);
-        gApp.Cleanup();
-        return 2;
+    // 1. Watchdog subprocess: guarantees Shell_TrayWnd is ALWAYS restored if parent crashes/exits
+    if (cmdLine && std::wcsstr(cmdLine, L"--watchdog")) {
+        const wchar_t* p = std::wcsstr(cmdLine, L"--watchdog") + 10;
+        DWORD pid = static_cast<DWORD>(wcstoul(p, nullptr, 10));
+        return RunWatchdog(pid);
     }
 
-    if (selfTest) {
-        bool ok = gApp.RunSelfTest();
-        gApp.Cleanup();
-        DestroyWindow(gApp.hwnd);
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    g.hInst = hInst;
+    g.InitDockItems();
+
+    // 2. Automated self-test mode
+    if (cmdLine && std::wcsstr(cmdLine, L"--self-test")) {
+        std::wstring m;
+        bool mathOk = math_eval::TryEval(L"15% of 80", m) && m == L"12" &&
+                      math_eval::TryEval(L"(12+8)*3", m) && m == L"60" &&
+                      math_eval::TryEval(L"sqrt(144)", m) && m == L"12";
+        bool gfxOk = g.gfx.Init(1280, 720) && g.SavePreviewBmp(L"");
+        g.Cleanup();
+        CoUninitialize();
+        return (mathOk && gfxOk) ? 0 : 2;
+    }
+
+    // 3. Preview screenshot mode (--preview-shot path.bmp)
+    if (cmdLine && std::wcsstr(cmdLine, L"--preview-shot")) {
+        const wchar_t* p = std::wcsstr(cmdLine, L"--preview-shot") + 14;
+        while (*p == L' ' || *p == L'"') ++p;
+        std::wstring out = p;
+        while (!out.empty() && (out.back() == L'"' || out.back() == L' ')) out.pop_back();
+        bool ok = g.gfx.Init(1280, 720) && g.SavePreviewBmp(out);
+        g.Cleanup();
+        CoUninitialize();
         return ok ? 0 : 3;
     }
 
-    gApp.CreatePanel(hInst);
-    ShowWindow(gApp.hwnd, showCmd);
-    UpdateWindow(gApp.hwnd);
-    SetTimer(gApp.hwnd, 1, 500, nullptr);
+    // 4. Primary monitor geometry
+    g.mon = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi{ sizeof(mi) };
+    GetMonitorInfoW(g.mon, &mi);
+    g.monX = mi.rcMonitor.left; g.monY = mi.rcMonitor.top;
+    g.monW = mi.rcMonitor.right - mi.rcMonitor.left;
+    g.monH = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    HDC sdc = GetDC(nullptr);
+    g.dpr = GetDeviceCaps(sdc, LOGPIXELSX) / 96.0f;
+    ReleaseDC(nullptr, sdc);
+
+    if (!g.gfx.Init(static_cast<UINT>(g.monW), static_cast<UINT>(g.monH))) {
+        MessageBoxW(nullptr, L"BLAST UI could not initialize Direct3D 11 or load glass.hlsl.", kAppFullName, MB_OK | MB_ICONERROR);
+        CoUninitialize();
+        return 1;
+    }
+    g.watchdog = SpawnTaskbarWatchdog();
+    g.index = BuildSearchIndex();
+    g.darkMode = IsSystemDarkMode();
+    g.vol = g.audio.GetVolume();
+    g.muted = g.audio.IsMuted();
+    g.stats.Sample();
+
+    auto reg = [&](const wchar_t* cls, WNDPROC proc) {
+        WNDCLASSEXW wc{ sizeof(wc) };
+        wc.lpfnWndProc = proc; wc.hInstance = hInst;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = cls;
+        RegisterClassExW(&wc);
+    };
+    reg(kClsMenu, MenuProc);
+    reg(kClsDock, DockProc);
+    reg(kClsWidget, WidgetProc);
+    reg(kClsPanel, PanelProc);
+    reg(kClsSearch, SearchProc);
+
+    DWORD exBar = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    DWORD exPop = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+
+    HWND hMenu = CreateWindowExW(exBar, kClsMenu, L"BLAST UI Menu Bar", WS_POPUP | WS_VISIBLE,
+                                 g.monX, g.monY, g.monW, g.S(38), nullptr, nullptr, hInst, nullptr);
+    g.gfx.CreateSurface(g.sMenu, hMenu, static_cast<UINT>(g.monW), static_cast<UINT>(g.S(38)));
+
+    int dockW = g.S(static_cast<float>(g.dock.size()) * 58.f + 120.f), dockH = g.S(136);
+    int dockX = g.monX + (g.monW - dockW) / 2, dockY = g.monY + g.monH - dockH;
+    HWND hDock = CreateWindowExW(exBar, kClsDock, L"BLAST UI Dock", WS_POPUP | WS_VISIBLE,
+                                 dockX, dockY, dockW, dockH, nullptr, nullptr, hInst, nullptr);
+    g.gfx.CreateSurface(g.sDock, hDock, static_cast<UINT>(dockW), static_cast<UINT>(dockH));
+    g.LoadDockIcons(g.sDock.d2dCtx);
+
+    g.widgetX = g.monX + g.S(20); g.widgetY = g.monY + g.S(50);
+    int widW = g.S(260), widH = g.S(248);
+    HWND hWid = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                                kClsWidget, L"BLAST UI Widgets", WS_POPUP | WS_VISIBLE,
+                                g.widgetX, g.widgetY, widW, widH, nullptr, nullptr, hInst, nullptr);
+    g.gfx.CreateSurface(g.sWidget, hWid, static_cast<UINT>(widW), static_cast<UINT>(widH));
+
+    int panW = g.S(310), panH = g.S(328);
+    HWND hPan = CreateWindowExW(exPop, kClsPanel, L"BLAST UI Quick Panel", WS_POPUP,
+                                g.monX + g.monW - panW - g.S(12), g.monY + g.S(44), panW, panH, nullptr, nullptr, hInst, nullptr);
+    g.gfx.CreateSurface(g.sPanel, hPan, static_cast<UINT>(panW), static_cast<UINT>(panH));
+
+    int srW = g.S(560), srH = g.S(350);
+    HWND hSr = CreateWindowExW(exPop, kClsSearch, L"BLAST UI Quick Search", WS_POPUP,
+                               g.monX + (g.monW - srW) / 2, g.monY + g.monH / 4, srW, srH, nullptr, nullptr, hInst, nullptr);
+    g.gfx.CreateSurface(g.sSearch, hSr, static_cast<UINT>(srW), static_cast<UINT>(srH));
+
+    // Register global shortcuts
+    RegisterHotKey(hMenu, HOTKEY_SEARCH, MOD_ALT, VK_SPACE);
+    RegisterHotKey(hMenu, HOTKEY_TBAR,   MOD_CONTROL | MOD_ALT, 'T');
+    RegisterHotKey(hMenu, HOTKEY_QUIT,   MOD_CONTROL | MOD_ALT | MOD_SHIFT, 'Q');
+
+    QueryPerformanceFrequency(&g.freq);
+    QueryPerformanceCounter(&g.lastTick);
 
     MSG msg{};
     while (msg.message != WM_QUIT) {
@@ -1267,10 +1042,69 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int showCmd) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        if (msg.message != WM_QUIT) gApp.Render();
+        if (msg.message == WM_QUIT) break;
+
+        LARGE_INTEGER now{}; QueryPerformanceCounter(&now);
+        float dt = std::clamp(static_cast<float>(now.QuadPart - g.lastTick.QuadPart) / static_cast<float>(g.freq.QuadPart), 0.f, 0.05f);
+        g.lastTick = now;
+
+        DWORD tick = GetTickCount();
+        if (tick - g.lastStatsTick > 1500) { g.stats.Sample(); g.lastStatsTick = tick; }
+        if (tick - g.lastTitleTick > 250)  { g.activeTitle = ActiveWindowTitle(hMenu, hDock, hWid); g.lastTitleTick = tick; }
+        if (tick - g.lastHotTick > 500)    { g.gfx.CheckHotReload(); g.lastHotTick = tick; }
+        if (tick - g.lastFsTick > 400) {
+            bool fs = IsFullscreenAppActive(g.mon, hMenu, hDock);
+            if (fs != g.hiddenForFullscreen) {
+                g.hiddenForFullscreen = fs;
+                int c = fs ? SW_HIDE : SW_SHOWNA;
+                ShowWindow(hMenu, c); ShowWindow(hDock, c);
+                if (g.showWidgets) ShowWindow(hWid, c);
+            }
+            g.lastFsTick = tick;
+        }
+
+        if (!g.hiddenForFullscreen) {
+            g.gfx.CaptureDesktop();
+
+            // Animate dock magnification & bounce
+            int n = static_cast<int>(g.dock.size());
+            float baseIcon = 48.f * g.dpr, gap = 10.f * g.dpr, padX = 18.f * g.dpr;
+            float innerW = n * baseIcon + (n - 1) * gap + padX * 2;
+            float innerX = (g.sDock.w - innerW) * 0.5f;
+            int hovered = -1;
+            for (int i = 0; i < n; ++i) {
+                float cx = innerX + padX + i * (baseIcon + gap) + baseIcon * 0.5f;
+                float tgt = 1.0f;
+                if (g.dockMouseIn && g.dockMouse.y > static_cast<int>(g.sDock.h) - g.S(92)) {
+                    float dist = std::fabs(static_cast<float>(g.dockMouse.x) - cx) / (76.f * g.dpr);
+                    if (dist < 1.0f) {
+                        tgt = 1.0f + 0.34f * (0.5f + 0.5f * cosf(dist * 3.14159f));
+                        if (std::fabs(static_cast<float>(g.dockMouse.x) - cx) < (baseIcon + gap) * 0.5f) hovered = i;
+                    }
+                }
+                g.dock[i].scale += (tgt - g.dock[i].scale) * (1.f - expf(-dt * 16.f));
+                if (g.dock[i].bounce > 0.f || g.dock[i].bounceV != 0.f) {
+                    g.dock[i].bounce += g.dock[i].bounceV * dt;
+                    g.dock[i].bounceV -= 920.f * dt;
+                    if (g.dock[i].bounce <= 0.f) { g.dock[i].bounce = 0.f; g.dock[i].bounceV = 0.f; }
+                }
+            }
+            g.dockHover = hovered;
+
+            g.RenderMenuBar(g.sMenu, static_cast<float>(g.monX), static_cast<float>(g.monY));
+            g.RenderDock(g.sDock, static_cast<float>(dockX), static_cast<float>(dockY));
+            if (g.showWidgets) g.RenderWidgets(g.sWidget, static_cast<float>(g.widgetX), static_cast<float>(g.widgetY));
+            if (g.showPanel)   g.RenderQuickPanel(g.sPanel, static_cast<float>(g.monX + g.monW - panW - g.S(12)), static_cast<float>(g.monY + g.S(44)));
+            if (g.showSearch)  g.RenderSearch(g.sSearch, static_cast<float>(g.monX + (g.monW - srW) / 2), static_cast<float>(g.monY + g.monH / 4));
+            g.gfx.dcomp->Commit();
+        }
+        Sleep(14); // ~60 FPS light on CPU/battery
     }
 
-    KillTimer(gApp.hwnd, 1);
-    gApp.Cleanup();
+    UnregisterHotKey(hMenu, HOTKEY_SEARCH);
+    UnregisterHotKey(hMenu, HOTKEY_TBAR);
+    UnregisterHotKey(hMenu, HOTKEY_QUIT);
+    g.Cleanup();
+    CoUninitialize();
     return 0;
 }

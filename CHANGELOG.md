@@ -1,5 +1,21 @@
 # Changelog — BLAST UI by Udaykiran Jammula
 
+## 3.0.0 — 2026-12-30
+
+### Added
+- **Full Native Liquid Glass Desktop Shell (`src/shell_core.hpp`, `src/glass_renderer.hpp`, `src/main.cpp` → `BLAST UI.exe`, 245,760 B)**
+  - Separate DirectComposition per-pixel transparent click-through glass windows with `WDA_EXCLUDEFROMCAPTURE`
+  - **DXGI Desktop Duplication** live screen capture with graceful ambient wallpaper fallback
+  - **Top Liquid-Glass Menu Bar** with `B` monogram, active window title, clickable menu links, MDL2 Wi-Fi/Volume/Search icons, Battery %, and live clock
+  - **Floating Bottom Glass Dock** using authentic `shader/glass.hlsl` Dock kit layer (`uK.x = 1.0`), real Windows icons + crisp glass badges, macOS-style magnification curve, launch bounce, hover tooltip pills, active dots, and right-click context menu
+  - **Draggable Desktop Widgets**: Clock & Date, live System Status (CPU & RAM %), and Calendar (`DECEMBER 2026`)
+  - **Quick Panel (Control Center)** using dark liquid-glass kit layer (`uK.x = 3.0`): real Windows Dark Mode toggle, safe Taskbar hide/restore toggle, Widgets toggle, Glass Style selector (`Clear` / `Liquid` / `Frosted` / `Prism`), real Windows Master Volume Slider (Core Audio COM), and quick actions
+  - **Quick Search (`Alt+Space`)** Spotlight bar with instant math evaluator (`15% of 80 = 12`, `sqrt(144) = 12`) and live Start Menu `.lnk` + action launcher
+  - **Taskbar Safety Watchdog** (`--watchdog <pid>`) automatically restores `Shell_TrayWnd` on exit or crash
+  - **Fullscreen Game Auto-Hide** hides shell bars while fullscreen apps run
+  - **`--preview-shot <path.bmp>`** exported the real rendered shell screenshot (`docs/blast-ui-shell-preview.png`)
+- **Website & GitHub README v3.0** showcasing the real rendered `BLAST UI.exe` desktop shell screenshot and direct GitHub Release `v3.0.0` downloads
+
 ## 2.0.0 — 2026-12-30
 
 ### Added

@@ -1,63 +1,81 @@
-﻿# BLAST UI by Udaykiran Jammula
+﻿<div align="center">
 
-Rebranded distribution of the MIT-licensed **Liquid Glass shader**, **WebGL 2 demos**, **original native Direct3D 11 Glass Shader Host (`BLAST UI.exe`)**, and **Inno Setup 6 installer (`BLAST-UI-Setup.exe`)** derived from [BubuOS](https://github.com/Hellomyfriend19/BubuOS) (v1.8.0, MIT License).
+<img src="docs/blast-ui-icon.svg" alt="BLAST UI icon" width="88">
 
-> **Important Scope Notice (Closed-Source Upstream Desktop Shell):**  
-> Per upstream `NOTICE.md`, only `shader/`, `examples/`, `tools/`, `docs/glass.js`, and `docs/index.html` are MIT-licensed. The upstream BubuOS Windows taskbar-replacement shell (`*.cpp`, `*.h`, `build.bat`, `installer/BubuOS.iss`, `docs/BubuOS-Setup.exe`, `docs/BackgroundVideo.mp4`, and `docs/*.jpg`) is **closed-source and NOT covered by MIT**.  
-> `build\BLAST UI.exe` in this package is an **original MIT-licensed native Direct3D 11 Glass Shader Host** (`src/main.cpp`) that runs the real MIT-licensed `shader/glass.hlsl` natively on Windows — it does **not** patch, copy, or redistribute `BubuOS-Setup.exe`, and it is **not** the closed-source taskbar-replacement shell. See [NOTICE.md](NOTICE.md) and [VERIFICATION-REPORT.md](VERIFICATION-REPORT.md).
+# BLAST UI by Udaykiran Jammula
 
-## Identity
+**A native Windows 10 &amp; 11 Liquid Glass desktop shell, built 100% from scratch in C++ / Direct3D 11 / Direct2D / DirectComposition.**
 
-| Field | Value |
+[![Release v3.0.0](https://img.shields.io/badge/release-v3.0.0-0a6cf5?style=flat-square)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v3.0.0)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0f3a5c?style=flat-square)](https://blast-ui.vercel.app)
+
+### [⬇ Download Installer (2.25 MB)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v3.0.0/BLAST-UI-Setup.exe) &nbsp;·&nbsp; [Portable ZIP (179 KB)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v3.0.0/BLAST-UI-Portable-v3.0.0.zip) &nbsp;·&nbsp; [Live Website &amp; Playground](https://blast-ui.vercel.app)
+
+<br>
+
+<img src="docs/blast-ui-shell-preview.png" alt="BLAST UI v3.0 native Liquid Glass desktop shell: top menu bar, clock, system status & calendar widgets, Quick Search, Quick Panel, and floating glass dock" width="100%">
+
+<sub>Real output rendered directly by <code>BLAST UI.exe --preview-shot</code> using Direct3D 11, Direct2D, DirectWrite, and <code>shader/glass.hlsl</code>.</sub>
+
+</div>
+
+<br>
+
+## What BLAST UI v3.0 Includes
+
+| Component | Details |
 |---|---|
-| Product Name | `BLAST UI` |
-| Developer / Company | `Udaykiran Jammula` |
-| Full Identity | `BLAST UI by Udaykiran Jammula` |
-| Live Website | https://blast-ui.vercel.app (also https://blast-ui-morax.vercel.app) |
-| Minimal WebGL 2 Example | https://blast-ui.vercel.app/example.html |
-| Native Executable | `build\BLAST UI.exe` (MIT Direct3D 11 Liquid Glass Studio, v2.0.0) |
-| Installer | `[BLAST-UI-Setup.exe](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v2.0.0/BLAST-UI-Setup.exe) (Inno Setup 6.7.3, v2.0.0.0) |
-| Installer SHA-256 | `3d408dd092c75c183e36e5383d5c0e1f042f6e0e726810bdf688a5f849c247b6` |
-| Upstream Shader Basis | BubuOS `1.8.0` (`3fd858d5a5d1ab0b87217a80344f5d6ed0316f98`, MIT License) |
-| License | MIT (see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)) |
+| **Top Liquid-Glass Menu Bar** | Active window title, clickable `Search`, `Panel`, `Widgets`, `Help`, Wi-Fi/Volume/Search icons, Battery %, live Date & Clock |
+| **Floating Bottom Glass Dock** | Real Windows app icons (`Explorer`, `Edge`, `Terminal`, `Notepad`, `Recycle Bin`) + custom glass badges (`Settings`, `Search`, `Quick Panel`), macOS-style magnification curve, launch bounce, hover tooltip pills, active dots, right-click menu |
+| **Desktop Glass Widgets** | Draggable **Clock**, **System Status** (live CPU & RAM %), and **Calendar** widgets |
+| **Quick Panel (Control Center)** | Real Windows **Dark Mode** toggle, safe **Hide Taskbar** toggle (with watchdog!), **Widgets** toggle, **Glass Style** selector (`Clear` / `Liquid` / `Frosted` / `Prism`), real **Core Audio Volume Slider**, and `Settings` / `Task Mgr` / `Quit` |
+| **Quick Search (`Alt+Space`)** | Centered Spotlight glass bar with instant math evaluator (`15% of 80 = 12`, `sqrt(144) = 12`) and live Start Menu `.lnk` + action launcher |
+| **Taskbar Safety Watchdog** | Spawns `--watchdog <pid>` so Windows `Shell_TrayWnd` is automatically restored even if the shell crashes |
+| **Fullscreen Game Auto-Hide** | Automatically hides Menu Bar, Dock, and Widgets when a fullscreen game or app is active |
+| **Live HLSL Hot-Reload** | Edit & save `glass.hlsl` next to `BLAST UI.exe` for live GPU shader updates |
+| **Live Capture** | DXGI Desktop Duplication with `WDA_EXCLUDEFROMCAPTURE` (graceful ambient fallback when unavailable) |
 
-## What Is Included
+## Shortcuts
 
-- `src/main.cpp` — Original MIT-licensed Win32 + Direct3D 11 Glass Shader Host (drag glass, keys `1`–`4` presets: Slab / Water drop / Frosted / Prism, right-click menu, live `glass.hlsl` hot-reload, About dialog, `--self-test` GPU/WARP verification flag)
-- `shader/glass.hlsl` — Rebranded header, **unchanged** HLSL liquid-glass shader math (Direct3D 11, `VSMain` + `PSMain`)
-- `build/glass_vs.cso`, `build/glass_ps.cso` — Compiled DXBC shader bytecode (identical SHA-256 to upstream shader)
-- `build/BLAST-UI.res` — Compiled Windows resource file (`assets/blast-ui.ico` + `VERSIONINFO`)
-- `build/BLAST UI.exe` — Compiled native Direct3D 11 Glass Shader Host
-- `build/BLAST-UI-Setup.exe` — Compiled Inno Setup 6 installer (Desktop & Start Menu shortcuts, clean uninstall)
-- `docs/glass.js`, `docs/index.html`, `docs/blast-ui-icon.png` — Rebranded interactive WebGL 2 liquid-glass playground
-- `examples/web.html` — Minimal WebGL 2 shader example (with `Flow` UBO + `gSdf` binding fix)
-- `tools/build_web.py` — HLSL → WebGL 2 translation script (verified runnable with `glslangValidator` 16.7.0 + `spirv-cross`)
-- `assets/blast-ui.ico`, `assets/blast-ui-icon.png` — Original multi-resolution icon (`16`–`256` px, 32-bpp)
-- `resources/BLAST-UI.rc`, `installer/BLAST-UI.iss`, `BLAST-UI-BUILD.bat` — Complete one-command build & packaging pipeline
-- `BUILD-INSTRUCTIONS.md`, `VERIFICATION-REPORT.md` — Build guide and honest verification report
+| Keys | Action |
+|---|---|
+| `Alt` `Space` | Open / close Quick Search & Calculator |
+| `Ctrl` `Alt` `T` | Toggle Windows taskbar visibility (auto-restored on exit/crash) |
+| `Ctrl` `Alt` `Shift` `Q` | Quit BLAST UI & restore Windows taskbar |
+| `Right-click` dock / menu bar / widgets | Quick menu for styles, toggles, reload, About & Quit |
 
-## Quick Start
+## Build From Source (1 Command)
 
-### Build Everything (One Command)
+Requires Windows 10/11, Visual Studio Build Tools (C++), Windows 10/11 SDK, and Inno Setup 6:
+
 ```bat
 BLAST-UI-BUILD.bat
 ```
-Builds `glass_vs.cso`, `glass_ps.cso`, `BLAST-UI.res`, `BLAST UI.exe`, and `BLAST-UI-Setup.exe` inside `build/`.
 
-### Run Automated Shader Host Self-Test
+Outputs:
+- `build\glass_vs.cso` (`vs_5_0`) & `build\glass_ps.cso` (`ps_5_0`)
+- `build\BLAST-UI.res` (7-layer `16`–`256` px 32-bpp icon + `VERSIONINFO`)
+- `build\BLAST UI.exe` (`245,760` B, MIT Liquid Glass Desktop Shell)
+- `build\BLAST-UI-Setup.exe` (`2,363,747` B, Inno Setup 6 per-user installer)
+
+Run automated checks:
 ```bat
 "build\BLAST UI.exe" --self-test
+"build\BLAST UI.exe" --preview-shot preview.bmp
 ```
 
-### Preview the WebGL 2 Demo
-```bat
-python -m http.server 8080
-```
-Open `http://localhost:8080/docs/index.html` or `http://localhost:8080/examples/web.html`.
+## Verified Checksums (`v3.0.0`)
 
-## Credits
+| Asset | Size | SHA-256 |
+|---|---|---|
+| `BLAST-UI-Setup.exe` | `2,363,747` B | `2ca2c8be161873e556a97f6537405fa21020637a24fb16ca4c8c324a2f9e77d6` |
+| `BLAST-UI-Portable-v3.0.0.zip` | `183,783` B | `01692d7b43338db669ea7807c4bd28970ce655bc7e9c40becda50a482dae1851` |
+| `BLAST-UI-by-Udaykiran-Jammula-v3.0.0-MIT-Package.zip` | `3,020,290` B | `2145f3894c46151786f574445f7401b218f5ec7ef115bfad32961da908efaa06` |
 
-- **BLAST UI** rebranding, native D3D11 shader host, icon, build pipeline, installer, and docs: **Udaykiran Jammula**
-- Original MIT-licensed liquid-glass shader and web demo: **[hellomyfriend19](https://github.com/Hellomyfriend19/BubuOS)** (Copyright © 2026)
-- Independent project, not affiliated with or endorsed by Microsoft.
+## Licensing & Attribution
 
+- **100% MIT License** (see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)).
+- All C++ shell code (`src/shell_core.hpp`, `src/glass_renderer.hpp`, `src/main.cpp`), icon assets, build scripts, installer, and website polish are original work by **Udaykiran Jammula** (Copyright © 2026).
+- Uses the MIT-licensed liquid-glass shader (`shader/glass.hlsl`) and WebGL 2 demo basis from **[BubuOS](https://github.com/Hellomyfriend19/BubuOS)** (Copyright © 2026 hellomyfriend19).
+- Zero closed-source upstream binaries, videos, or screenshots are patched, extracted, or redistributed.

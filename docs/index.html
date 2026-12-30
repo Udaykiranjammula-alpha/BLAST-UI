@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d2b45">
-<title>BLAST UI by Udaykiran Jammula — v2.0 Liquid Glass Studio</title>
-<meta name="description" content="BLAST UI v2.0 by Udaykiran Jammula — real-time Direct3D 11 &amp; WebGL 2 liquid-glass studio, interactive shader playground, live HLSL hot-reload, shortcuts reference, and Windows 10/11 installer.">
-<meta property="og:title" content="BLAST UI v2.0 by Udaykiran Jammula">
-<meta property="og:description" content="Native Direct3D 11 &amp; WebGL 2 Liquid Glass Studio with GPU caustics, live sliders, presets, and verified Windows installer.">
+<title>BLAST UI by Udaykiran Jammula — v3.0 Liquid Glass Desktop Shell</title>
+<meta name="description" content="BLAST UI v3.0 by Udaykiran Jammula — real-time Direct3D 11 &amp; WebGL 2 liquid-glass studio, interactive shader playground, live HLSL hot-reload, shortcuts reference, and Windows 10/11 installer.">
+<meta property="og:title" content="BLAST UI v3.0 by Udaykiran Jammula">
+<meta property="og:description" content="Native Direct3D 11 &amp; WebGL 2 Liquid Glass Desktop Shell with GPU caustics, live sliders, presets, and verified Windows installer.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="blast-ui-icon.svg">
 <link rel="icon" type="image/svg+xml" href="blast-ui-icon.svg">
@@ -214,13 +214,13 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 <header class="stage" id="desk">
   <canvas aria-hidden="true"></canvas>
   <div class="hero">
-    <div class="hero-badge"><span class="dot" aria-hidden="true"></span> v2.0.0 &middot; MIT License &middot; Native D3D11 &amp; WebGL 2</div>
+    <div class="hero-badge"><span class="dot" aria-hidden="true"></span> v3.0.0 &middot; MIT License &middot; Native D3D11 &amp; WebGL 2</div>
     <h1>BLAST UI</h1>
     <p class="byline">by Udaykiran Jammula</p>
     <div class="actions">
-      <a class="pill blue" data-g="blue" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v2.0.0/BLAST-UI-Setup.exe">
+      <a class="pill blue" data-g="blue" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v3.0.0/BLAST-UI-Setup.exe">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
-        Download v2.0
+        Download Shell v3.0
       </a>
       <a class="pill" data-g="btn" href="#playground">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -231,7 +231,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
         Controls &amp; Specs
       </a>
     </div>
-    <p class="meta">Windows 10 (2004+) &amp; Windows 11 &middot; 2.23 MB installer &middot; Zero external dependencies &middot; Per-user install</p>
+    <p class="meta">Windows 10 (2004+) &amp; Windows 11 &middot; 2.25 MB installer &middot; Zero external dependencies &middot; Per-user install</p>
   </div>
   <a class="scroll-cue" href="#playground" aria-label="Scroll to interactive playground">
     <span>Explore live shader</span>
@@ -241,8 +241,8 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 
 <div class="stats-strip">
   <div class="wrap stats-grid">
-    <div class="stat"><b>161.8 KB</b><span>Native BLAST UI.exe (D3D11)</span></div>
-    <div class="stat"><b>2.23 MB</b><span>Inno Setup 6 Installer</span></div>
+    <div class="stat"><b>240 KB</b><span>Native BLAST UI.exe (Desktop Shell)</span></div>
+    <div class="stat"><b>2.25 MB</b><span>Inno Setup 6 Installer</span></div>
     <div class="stat"><b>4 Presets</b><span>Slab, Water Drop, Frosted, Prism</span></div>
     <div class="stat"><b>MIT</b><span>Zero Closed-Source Binaries</span></div>
   </div>
@@ -280,17 +280,20 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
   <span class="eyebrow" style="color:#a8e6ff">Architecture &amp; Verification</span>
   <h2>One shader. Native D3D11 &amp; WebGL 2.</h2>
   <p class="lead">Pure Win32 + Direct3D 11 on Windows, WebGL 2 in the browser. Zero Electron, zero frameworks, zero external runtime dependencies.</p>
+  <div style="margin-top:26px;border-radius:20px;overflow:hidden;box-shadow:0 32px 90px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.22)">
+    <img src="blast-ui-shell-preview.png" width="1280" height="720" alt="BLAST UI v3.0 native Liquid Glass desktop shell running Menu Bar, Clock, System Status &amp; Calendar widgets, Quick Search, Quick Panel, and Floating Glass Dock" style="display:block;width:100%;height:auto">
+  </div>
   <div class="pipe-card">
     <img class="pipe-icon" src="blast-ui-icon.svg" width="108" height="108" alt="BLAST UI liquid-glass icon">
     <div>
-      <h3>BLAST UI v2.0 Build &amp; GPU Pipeline</h3>
+      <h3>BLAST UI v3.0 Build &amp; GPU Pipeline</h3>
       <p style="color:#d8e7f2;margin-bottom:0">Compiled end-to-end with Windows 10 SDK (<code>fxc.exe</code> / <code>rc.exe</code>), MSVC 14.44 (<code>cl.exe</code>), Inno Setup 6.7.3, and Khronos <code>glslangValidator 16.7.0</code> + <code>spirv-cross</code>.</p>
       <div class="flow-grid" aria-label="Build pipeline">
         <span class="flow-step">shader/glass.hlsl</span>
         <span class="flow-arrow">&rarr;</span>
         <span class="flow-step">DXBC (.cso) / SPIR-V</span>
         <span class="flow-arrow">&rarr;</span>
-        <span class="flow-step">BLAST UI.exe (D3D11)</span>
+        <span class="flow-step">BLAST UI.exe (Desktop Shell)</span>
         <span class="flow-arrow">&amp;</span>
         <span class="flow-step">glass.js (WebGL 2)</span>
       </div>
@@ -306,22 +309,24 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 
 <section id="features" class="section reveal"><div class="wrap">
   <span class="eyebrow">Capabilities</span>
-  <h2>What&#39;s new in BLAST UI v2.0</h2>
-  <p class="lead">Everything included in the native Windows D3D11 Liquid Glass Studio, installer, and open-source toolchain.</p>
+  <h2>What&#39;s new in BLAST UI v3.0</h2>
+  <p class="lead">Everything included in the native Windows D3D11 Liquid Glass Desktop Shell, installer, and open-source toolchain.</p>
   <ul class="feat-grid" id="feat"></ul>
 </div></section>
 
 <section id="controls" class="section reveal" style="padding-top:0"><div class="wrap">
   <span class="eyebrow">Reference</span>
   <h2>Shortcuts &amp; Controls</h2>
-  <p class="lead">Fast keyboard and mouse controls in the native <code>BLAST UI.exe</code> v2.0 studio.</p>
+  <p class="lead">Fast keyboard and mouse controls in the native <code>BLAST UI.exe</code> v3.0 studio.</p>
   <div class="tbl-wrap tbl-scroll">
     <table>
       <thead><tr><th>Input</th><th>Action</th><th>Where</th></tr></thead>
       <tbody>
         <tr><td><kbd>Drag</kbd></td><td>Move the main glass slab (or speech bubble lens) with live press glow</td><td>Native &amp; Web</td></tr>
         <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>Smoothly morph between <strong>Slab</strong>, <strong>Water drop</strong>, <strong>Frosted</strong>, and <strong>Prism</strong></td><td>Native Studio</td></tr>
-        <tr><td><kbd>Tab</kbd></td><td>Toggle the native Controls Drawer (live trackbars, GPU &amp; FPS readout)</td><td>Native Studio</td></tr>
+        <tr><td><kbd>Alt</kbd> <kbd>Space</kbd></td><td>Open / close <strong>Quick Search</strong> &amp; live math calculator (<code>15% of 80 = 12</code>)</td><td>Desktop Shell</td></tr>
+        <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd></td><td>Toggle Windows taskbar visibility (auto-restored by safety watchdog)</td><td>Desktop Shell</td></tr>
+        <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Q</kbd></td><td>Quit BLAST UI and restore Windows taskbar cleanly</td><td>Desktop Shell</td></tr>
         <tr><td><kbd>B</kbd></td><td>Cycle GPU backdrop (<strong>Caustics</strong> &rarr; <strong>Color Bars</strong> &rarr; <strong>Editorial Grid</strong>)</td><td>Native Studio</td></tr>
         <tr><td><kbd>Space</kbd></td><td>Pause or resume ambient caustic animation</td><td>Native Studio</td></tr>
         <tr><td><kbd>Ctrl</kbd> <kbd>C</kbd></td><td>Copy the active shader preset as JSON to your clipboard</td><td>Native Studio</td></tr>
@@ -344,7 +349,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
   </div>
   <dl>
     <dt>Original native Direct3D 11 studio</dt>
-    <dd><code>BLAST UI.exe</code> v2.0 is an original MIT-licensed Win32 + Direct3D 11 Liquid Glass Studio (<code>src/main.cpp</code>) running the real <code>shader/glass.hlsl</code> natively on Windows with a live Controls Drawer, animated GPU backdrops, and automated <code>--self-test</code> verification.</dd>
+    <dd><code>BLAST UI.exe</code> v3.0 is an original MIT-licensed Win32 + Native Liquid Glass Desktop Shell (<code>src/main.cpp</code>) running the real <code>shader/glass.hlsl</code> natively on Windows with a live Controls Drawer, animated GPU backdrops, and automated <code>--self-test</code> verification.</dd>
     <dt>Closed-source upstream shell excluded</dt>
     <dd>The upstream BubuOS Windows taskbar-replacement shell (<code>BubuOS-Setup.exe</code>, dock, menu bar, Quick Panel, Quick Search, Overview, Folders, and taskbar-restore helper) is closed-source and excluded from MIT per upstream <code>NOTICE.md</code>. It is never patched, repackaged, or redistributed here.</dd>
     <dt>Original attribution preserved</dt>
@@ -356,29 +361,29 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 
 <section id="install" class="section reveal"><div class="wrap">
   <span class="eyebrow">Download &amp; Build</span>
-  <h2>Get BLAST UI v2.0</h2>
+  <h2>Get BLAST UI v3.0</h2>
   <div class="install-grid" style="margin-top:24px">
     <div class="dl-card">
       <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px">
         <img src="blast-ui-icon.svg" alt="BLAST UI icon" width="60" height="60" style="border-radius:15px;box-shadow:0 8px 20px rgba(0,0,0,.15)">
         <div>
           <h3 style="font-size:24px;margin:0">Windows Installer</h3>
-          <p class="note" style="margin:2px 0 0">Version 2.0.0 &middot; Windows 10 (2004+) &amp; Windows 11 &middot; 2.23 MB</p>
+          <p class="note" style="margin:2px 0 0">Version 3.0.0 &middot; Windows 10 (2004+) &amp; Windows 11 &middot; 2.25 MB</p>
         </div>
       </div>
       <div class="dl-actions">
-        <a class="cta big" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v2.0.0/BLAST-UI-Setup.exe">
+        <a class="cta big" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v3.0.0/BLAST-UI-Setup.exe">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
           Download BLAST-UI-Setup.exe
         </a>
-        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v2.0.0/BLAST-UI-Portable-v2.0.0.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Portable ZIP (143.5 KB)</a>
-        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v2.0.0/BLAST-UI-by-Udaykiran-Jammula-v2.0.0-MIT-Package.zip">
+        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v3.0.0/BLAST-UI-Portable-v3.0.0.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Portable ZIP (179 KB)</a>
+        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v3.0.0/BLAST-UI-by-Udaykiran-Jammula-v3.0.0-MIT-Package.zip">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/></svg>
           Full Source &amp; Binaries (.zip)
         </a>
       </div>
       <div class="hash-box" aria-label="SHA-256 checksum">
-        <code id="sha-val">3d408dd092c75c183e36e5383d5c0e1f042f6e0e726810bdf688a5f849c247b6</code>
+        <code id="sha-val">2ca2c8be161873e556a97f6537405fa21020637a24fb16ca4c8c324a2f9e77d6</code>
         <button type="button" class="mini-btn" id="copy-sha">Copy SHA-256</button>
         <button type="button" class="mini-btn" id="copy-ps">Copy Verify Cmd</button>
       </div>
@@ -428,7 +433,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
     </details>
     <details class="qa">
       <summary>How does BLAST UI relate to BubuOS?</summary>
-      <p>BLAST UI rebrands only the MIT-licensed shader, WebGL 2 demos, and tools from <code>Hellomyfriend19/BubuOS</code> while preserving the original MIT copyright notice. The native Windows taskbar-replacement shell in BubuOS is closed-source and excluded from MIT, so <code>BLAST UI.exe</code> v2.0 is an original MIT-licensed Direct3D 11 Liquid Glass Studio written from scratch in <code>src/main.cpp</code>.</p>
+      <p>BLAST UI rebrands only the MIT-licensed shader, WebGL 2 demos, and tools from <code>Hellomyfriend19/BubuOS</code> while preserving the original MIT copyright notice. The native Windows taskbar-replacement shell in BubuOS is closed-source and excluded from MIT, so <code>BLAST UI.exe</code> v3.0 is an original MIT-licensed Native Liquid Glass Desktop Shell written from scratch in <code>src/main.cpp</code>.</p>
     </details>
     <details class="qa">
       <summary>Does it modify Windows system files or require admin rights?</summary>
@@ -439,7 +444,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 </main>
 
 <footer><div class="wrap">
-  <p><strong>BLAST UI v2.0</strong> by <strong>Udaykiran Jammula</strong> &middot; MIT License &middot; Glass shader derived from <a href="https://github.com/Hellomyfriend19/BubuOS" target="_blank" rel="noopener">BubuOS</a> (&copy; 2026 hellomyfriend19)</p>
+  <p><strong>BLAST UI v3.0</strong> by <strong>Udaykiran Jammula</strong> &middot; MIT License &middot; Glass shader derived from <a href="https://github.com/Hellomyfriend19/BubuOS" target="_blank" rel="noopener">BubuOS</a> (&copy; 2026 hellomyfriend19)</p>
   <p>Independent project &middot; Not affiliated with or endorsed by Microsoft.</p>
 </div></footer>
 

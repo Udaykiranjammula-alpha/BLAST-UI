@@ -1,4 +1,4 @@
-{
+﻿{
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "docs",
   "cleanUrls": true,
@@ -14,10 +14,10 @@
       ]
     },
     {
-      "source": "/BLAST-UI-v2.0.0-MIT-Package.zip",
+      "source": "/BLAST-UI-v3.0.0-MIT-Package.zip",
       "headers": [
         { "key": "Content-Type", "value": "application/zip" },
-        { "key": "Content-Disposition", "value": "attachment; filename=\"BLAST-UI-v2.0.0-MIT-Package.zip\"" },
+        { "key": "Content-Disposition", "value": "attachment; filename=\"BLAST-UI-v3.0.0-MIT-Package.zip\"" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400" }
       ]
@@ -31,3 +31,4 @@
     }
   ]
 }
+
