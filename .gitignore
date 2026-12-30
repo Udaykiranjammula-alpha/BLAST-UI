@@ -1,0 +1,8 @@
+﻿# Build outputs & release binaries (attached to GitHub Releases)
+build/
+docs/*.exe
+docs/*.zip
+*.obj
+*.log
+__pycache__/
+.vercel/

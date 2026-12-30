@@ -1,0 +1,38 @@
+// BLAST UI by Udaykiran Jammula — Windows Resource Script Template
+// Attach this file to an authorized native C++ build of "BLAST UI.exe".
+// Compile with: rc.exe /nologo /fo build\BLAST-UI.res resources\BLAST-UI.rc
+
+#include <winres.h>
+
+// Application icon (multi-resolution ICO generated for BLAST UI)
+1 ICON "..\\assets\\blast-ui.ico"
+
+// Version & Identity Metadata
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION     2,0,0,0
+ PRODUCTVERSION  2,0,0,0
+ FILEFLAGSMASK   0x3fL
+ FILEFLAGS       0x0L
+ FILEOS          VOS_NT_WINDOWS32
+ FILETYPE        VFT_APP
+ FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName",      "Udaykiran Jammula"
+            VALUE "FileDescription",  "BLAST UI - Direct3D 11 Liquid Glass Studio"
+            VALUE "FileVersion",      "2.0.0.0"
+            VALUE "InternalName",     "BLAST UI"
+            VALUE "LegalCopyright",   "BLAST UI by Udaykiran Jammula. Shader derived from BubuOS (MIT License, Copyright (c) 2026 hellomyfriend19)."
+            VALUE "OriginalFilename", "BLAST UI.exe"
+            VALUE "ProductName",      "BLAST UI"
+            VALUE "ProductVersion",   "2.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

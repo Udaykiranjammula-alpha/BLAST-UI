@@ -1,0 +1,51 @@
+name: Build BLAST UI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Inno Setup 6
+        run: choco install innosetup -y --no-progress
+
+      - name: Build shaders, resources, BLAST UI.exe, and BLAST-UI-Setup.exe
+        shell: cmd
+        run: BLAST-UI-BUILD.bat
+
+      - name: Run Direct3D 11 self-test (WARP/GPU)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "build\BLAST UI.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "Self-test failed with exit code $($p.ExitCode)" }
+          Write-Host "BLAST UI.exe --self-test PASSED"
+
+      - name: Verify installer silent install and uninstall
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "blast-ui-ci-test"
+          $i = Start-Process -FilePath "build\BLAST-UI-Setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/NOICONS","/DIR=`"$dir`"" -Wait -PassThru
+          if ($i.ExitCode -ne 0) { throw "Install failed: $($i.ExitCode)" }
+          $t = Start-Process -FilePath (Join-Path $dir "BLAST UI.exe") -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          if ($t.ExitCode -ne 0) { throw "Installed EXE self-test failed: $($t.ExitCode)" }
+          $u = Start-Process -FilePath (Join-Path $dir "unins000.exe") -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Uninstall failed: $($u.ExitCode)" }
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: BLAST-UI-windows-x64
+          path: |
+            build/BLAST UI.exe
+            build/BLAST-UI-Setup.exe
+            build/glass_vs.cso
+            build/glass_ps.cso
+            build/BLAST-UI.res
