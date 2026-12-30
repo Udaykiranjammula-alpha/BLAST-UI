@@ -45,7 +45,7 @@ button,input{font:inherit;color:inherit}
 .wrap{max-width:1200px;margin:0 auto;padding:0 20px}
 .lead{color:var(--soft);font-size:17.5px;line-height:1.58}
 .eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:var(--link);margin-bottom:10px}
-.section{padding:clamp(58px,8.5svh,104px) 0}
+.section{padding:clamp(58px,8.5svh,104px) 0;scroll-margin-top:84px}
 .stage{position:relative;overflow:hidden;color:#fff;isolation:isolate;background:linear-gradient(145deg,#091f34,#165573 50%,#b88272)}
 .stage>canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
 .g{position:absolute}
@@ -103,7 +103,7 @@ button,input{font:inherit;color:inherit}
 .hud-pills{display:flex;gap:6px;pointer-events:auto}
 .hud-btn{border:1px solid rgba(255,255,255,.22);background:rgba(8,22,38,.48);color:#fff;border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:all .18s ease}
 .hud-btn:hover{background:rgba(255,255,255,.18)}.hud-btn[aria-pressed=true]{background:#fff;color:#0d2336;border-color:#fff}
-#slab{left:16%;top:33%;width:min(330px,64%);height:150px;cursor:grab;touch-action:none;display:grid;place-items:end;padding:14px 22px;font-weight:700;font-size:16px;text-shadow:0 1px 8px rgba(0,0,0,.68)}
+#slab{left:16%;top:33%;width:min(330px,64%);height:150px;cursor:grab;touch-action:none;display:grid;place-items:end;padding:14px 22px;font-weight:700;font-size:16px;text-shadow:0 1px 12px rgba(0,0,0,.9),0 0 3px rgba(0,0,0,.85)}
 #slab:active,#drop:active{cursor:grabbing}
 #drop{left:67%;top:18%;width:96px;height:96px;border-radius:48px;cursor:grab;touch-action:none}
 .tog{position:absolute;left:26px;bottom:24px;width:92px;height:40px;background:none;border:0;cursor:pointer;touch-action:none}
@@ -126,6 +126,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:18px;border:0;border-radiu
 .mini-btn{border:1.5px solid var(--line);background:none;border-radius:11px;padding:7px 12px;font-size:13px;font-weight:600;cursor:pointer;transition:all .18s ease;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink)}
 .mini-btn:hover{border-color:var(--link);color:var(--link)}
 @media(max-width:920px){#playground .top,.lab{grid-template-columns:minmax(0,1fr)}#lab{min-height:390px}}
+@media(max-width:480px){.row button{padding:0 10px;font-size:13px;min-height:36px}.row{gap:6px}}
 
 /* Pipeline band */
 #pipeline{background:linear-gradient(155deg,#0b2a44,#144a66 55%,#6b5c69);color:#fff}
@@ -428,7 +429,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
       <p>Code-signing certificates cost money annually, so this community MIT build of <code>BLAST-UI-Setup.exe</code> is unsigned. Verify the exact SHA-256 checksum above (or build it yourself in 1 command with <code>BLAST-UI-BUILD.bat</code>).</p>
     </details>
     <details class="qa">
-      <summary>How do I live-edit and hot-reload <code>glass.hlsl</code>?</summary>
+      <summary><span>How do I live-edit and hot-reload <code>glass.hlsl</code>?</span></summary>
       <p>Open the installation folder (where <code>BLAST UI.exe</code> and <code>glass.hlsl</code> live), edit <code>glass.hlsl</code> in any editor, and save. BLAST UI automatically detects file changes every 500 ms (or press <code>R</code>) and recompiles on the GPU—safely keeping the previous working shader if a syntax error occurs.</p>
     </details>
     <details class="qa">
@@ -507,8 +508,8 @@ class Surface {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, 1, 1, 0, gl.RG, gl.FLOAT, new Float32Array(2));
     gl.bindVertexArray(gl.createVertexArray()); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.ok = true; host.classList.add('gl');
-    new ResizeObserver(() => { this.fresh = this.dirty = true; }).observe(host);
-    new IntersectionObserver(e => { this.seen = e[0].isIntersecting; this.dirty = true; }).observe(host);
+    new ResizeObserver(() => { this.fresh = this.dirty = true; this._frames = 0; this._fpsT = performance.now(); }).observe(host);
+    new IntersectionObserver(e => { this.seen = e[0].isIntersecting; this.dirty = true; this._frames = 0; this._fpsT = performance.now(); }).observe(host);
     const tick = now => {
       if (this.off) return;
       if (this.seen) {
