@@ -218,7 +218,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
     <h1>BLAST UI</h1>
     <p class="byline">by Udaykiran Jammula</p>
     <div class="actions">
-      <a class="pill blue" data-g="blue" href="BLAST-UI-Setup.exe" download="BLAST-UI-Setup.exe">
+      <a class="pill blue" data-g="blue" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v2.0.0/BLAST-UI-Setup.exe">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
         Download v2.0
       </a>
@@ -367,11 +367,12 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
         </div>
       </div>
       <div class="dl-actions">
-        <a class="cta big" href="BLAST-UI-Setup.exe" download="BLAST-UI-Setup.exe">
+        <a class="cta big" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v2.0.0/BLAST-UI-Setup.exe">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
           Download BLAST-UI-Setup.exe
         </a>
-        <a class="cta ghost" href="BLAST-UI-v2.0.0-MIT-Package.zip" download="BLAST-UI-v2.0.0-MIT-Package.zip">
+        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v2.0.0/BLAST-UI-Portable-v2.0.0.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Portable ZIP (143.5 KB)</a>
+        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v2.0.0/BLAST-UI-by-Udaykiran-Jammula-v2.0.0-MIT-Package.zip">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/></svg>
           Full Source &amp; Binaries (.zip)
         </a>
@@ -401,9 +402,9 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>
           Minimal Example
         </a>
-        <a class="cta ghost" href="https://github.com/Hellomyfriend19/BubuOS" target="_blank" rel="noopener">
+        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.4 11.4 0 0 0-3.6 22.2c.6.1.8-.2.8-.5v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.5-.3-5.2-1.3-5.2-5.6 0-1.3.4-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.1 1.2a11 11 0 0 1 5.7 0c2.2-1.5 3.1-1.2 3.1-1.2.6 1.6.2 2.8.1 3.1.7.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.3-5.2 5.6.4.4.8 1 .8 2.1v3.1c0 .3.2.7.8.5A11.4 11.4 0 0 0 12 .8z"/></svg>
-          Upstream Shader Repo
+          BLAST UI GitHub
         </a>
       </div>
       <p class="note" style="margin-top:16px">Machine-readable metadata available at <code>version.txt</code>.</p>
@@ -681,8 +682,6 @@ $('#feat').innerHTML = [
 
 const title = $('.hero h1'), fit = () => D.letters(title); D.onsize = fit; fit();
 (document.fonts?.load ? Promise.all([document.fonts.load('800 100px "M PLUS Rounded 1c"', 'BLAST UI'), document.fonts.load('700 15px Figtree')]) : Promise.resolve()).catch(()=>0).then(()=>{fit();D.repaint();L.repaint();});
-
-fetch('BLAST-UI-Setup.exe', { method: 'HEAD' }).then(r => { if (!r.ok) document.querySelectorAll('a[href="BLAST-UI-Setup.exe"], a[href="BLAST-UI-v2.0.0-MIT-Package.zip"]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); toast('Binary assets not attached to this deploy — run DEPLOY-TO-VERCEL.bat locally to publish the 2.23 MB installer.'); })); }).catch(()=>{});
 }
 </script>
 </body>
