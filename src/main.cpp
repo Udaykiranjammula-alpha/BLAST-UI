@@ -196,6 +196,9 @@ struct ShellApp {
     WORD lastClockMinute = 65535;
     WORD lastClockSecond = 65535;
     bool lastCaretOn = true;
+    bool lastSettingsCaretOn = true;
+    bool settingsMouseIn = false;
+    bool calMouseIn = false;
     bool lastWeatherFetching = false;
     bool lastUpdateFetching = false;
     std::wstring cachedActiveTitle;
@@ -441,17 +444,19 @@ struct ShellApp {
         float px = static_cast<float>(screenPt.x - rc.left);
         float py = static_cast<float>(screenPt.y - rc.top);
         float W = static_cast<float>(sDock.w), H = static_cast<float>(sDock.h);
+        bool baseIconOk = (dock.size() > 0);
+        float effScale = DockScale();
         float dockX, dockY, dockW, dockH;
         std::vector<float> centers;
-        ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers);
+        ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers, &effScale);
         if (PointInRoundRect(px, py, dockX, dockY, dockW, dockH, 24.f * dpr)) return true;
-        float baseIcon = DockBaseIcon();
-        for (int i = 0; i < static_cast<int>(dock.size()); ++i) {
+        float baseIcon = 48.f * effScale * dpr;
+        if (baseIconOk) for (int i = 0; i < static_cast<int>(dock.size()); ++i) {
             const auto& it = dock[i];
             float sz = baseIcon * it.scale;
             float lift = (it.scale - 1.0f) * 18.f * dpr;
             float ix = centers[i] - sz * 0.5f;
-            float iy = dockY + dockH - 15.f * DockScale() * dpr - sz - lift - it.bounce * dpr;
+            float iy = dockY + dockH - 15.f * effScale * dpr - sz - lift - it.bounce * dpr;
             if (px >= ix && px <= ix + sz && py >= iy && py <= iy + sz) return true;
         }
         if (dockHover >= 0) {
@@ -954,6 +959,11 @@ struct ShellApp {
         showSettings = !showSettings;
         settingsCityFocused = false;
         settingsCitySelAll = false;
+        if (!showSettings && (settingsDragging || settingsDragSlider >= 0)) {
+            settingsDragging = false;
+            settingsDragSlider = -1;
+            ReleaseCapture();
+        }
         MarkDirty(DIRTY_SETTINGS);
         if (sSettings.hwnd) {
             if (showSettings) {
@@ -1666,14 +1676,20 @@ struct ShellApp {
 
     // ---------- 2. Render Floating Bottom Liquid-Glass Dock ----------
     void ComputeDockLayout(float W, float H, float& dockX, float& dockY, float& dockW, float& dockH,
-                           std::vector<float>& centers) const {
+                           std::vector<float>& centers, float* outEffScale = nullptr) const {
         int n = static_cast<int>(dock.size());
         int pinCount = static_cast<int>(pinnedDock.size());
         bool hasDiv = n > pinCount;
         float sc = DockScale();
-        float baseIcon = DockBaseIcon(), gap = DockGapPx(), padX = DockPadXLogical() * dpr, divW = 16.f * sc * dpr;
-        dockH = DockPillHLogical() * dpr;
-        dockW = n * baseIcon + (n - 1) * gap + (hasDiv ? divW : 0.f) + padX * 2;
+        float rawIcon = 48.f * sc * dpr, rawGap = 10.f * sc * dpr, rawPadX = kDockPadXLogical * sc * dpr, rawDivW = 16.f * sc * dpr;
+        float rawW = n * rawIcon + std::max(0, n - 1) * rawGap + (hasDiv ? rawDivW : 0.f) + rawPadX * 2.f;
+        float maxW = std::max(120.f * dpr, W - 16.f * dpr);
+        float fit = (rawW > maxW && rawW > 1.f) ? (maxW / rawW) : 1.0f;
+        float effSc = sc * fit;
+        if (outEffScale) *outEffScale = effSc;
+        float baseIcon = 48.f * effSc * dpr, gap = 10.f * effSc * dpr, padX = kDockPadXLogical * effSc * dpr, divW = 16.f * effSc * dpr;
+        dockH = kDockPillHLogical * effSc * dpr;
+        dockW = n * baseIcon + std::max(0, n - 1) * gap + (hasDiv ? divW : 0.f) + padX * 2.f;
         dockX = (W - dockW) * 0.5f;
         dockY = H - dockH - 12.f * dpr;
         centers.resize(n);
@@ -1688,14 +1704,15 @@ struct ShellApp {
     void RenderDock(GlassSurface& s, float ox, float oy) {
         auto th = T();
         float W = static_cast<float>(s.w), H = static_cast<float>(s.h);
+        float effScale = DockScale();
         float dockX, dockY, dockW, dockH;
         std::vector<float> centers;
-        ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers);
+        ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers, &effScale);
         int n = static_cast<int>(dock.size());
         int pinCount = static_cast<int>(pinnedDock.size());
         bool hasDiv = n > pinCount;
-        float baseIcon = DockBaseIcon();
-        float iconBotOff = 15.f * DockScale() * dpr;
+        float baseIcon = 48.f * effScale * dpr;
+        float iconBotOff = 15.f * effScale * dpr;
 
         gfx.BeginGlassPass(s);
         gfx.DrawGlassRect(s, dockX, dockY, dockW, dockH, 24.f * DockScale(), ox, oy, dpr, P(), 0.99f,
@@ -2445,14 +2462,15 @@ struct ShellApp {
         tipH = 26.f * dpr;
         int n = static_cast<int>(dock.size());
         if (dockHover < 0 || dockHover >= n) return;
+        float effScale = DockScale();
         float dockX, dockY, dockW, dockH;
         std::vector<float> centers;
-        ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers);
+        ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers, &effScale);
         const auto& hi = dock[dockHover];
         float cx = centers[dockHover];
-        float sz = DockBaseIcon() * hi.scale;
+        float sz = 48.f * effScale * dpr * hi.scale;
         float lift = (hi.scale - 1.0f) * 18.f * dpr;
-        float iy = dockY + dockH - 15.f * DockScale() * dpr - sz - lift - hi.bounce * dpr;
+        float iy = dockY + dockH - 15.f * effScale * dpr - sz - lift - hi.bounce * dpr;
         tipW = std::max(64.f * dpr, gfx.MeasureTextWidth(hi.label, gfx.fSmall, 180.f * dpr) + 24.f * dpr);
         tipX = std::clamp(cx - tipW * 0.5f, 8.f * dpr, W - tipW - 8.f * dpr);
         tipY = std::max(4.f * dpr, iy - tipH - 12.f * dpr);
@@ -2961,7 +2979,8 @@ struct ShellApp {
         int vm = std::clamp(calViewMonth, 1, 12);
         wchar_t hdr[64]{};
         swprintf_s(hdr, L"%s %d", mons[vm], calViewYear);
-        DrawTxt(dc, hdr, gfx.fTitle, cx + 16.f * dpr, cy + b.hdrTop, 146.f * dpr, b.hdrH, th.textPrimary);
+        float titleMaxW = std::max(80.f * dpr, rc.prevBtn.left - (cx + 16.f * dpr) - 6.f * dpr);
+        DrawTxt(dc, hdr, gfx.fTitle, cx + 16.f * dpr, cy + b.hdrTop, titleMaxW, b.hdrH, th.textPrimary);
 
         auto drawNav = [&](const D2D1_RECT_F& br, const wchar_t* txt, bool hv) {
             FillRound(dc, br.left, br.top, br.right - br.left, br.bottom - br.top, 8.f * dpr,
@@ -3095,7 +3114,7 @@ struct ShellApp {
         float sy = 68.f;
         // Also showcase the live Calendar Popover cleanly next to the Settings window!
         SYSTEMTIME st{}; GetLocalTime(&st);
-        calViewYear = st.wYear; calViewMonth = st.wMonth;
+        calViewYear = st.wYear; calViewMonth = (tabIdx == 1) ? 9 : st.wMonth; // Sep checks longest month name!
         float cpw = kCalPopWinW - kCalPopPadLogical * 2.f;
         float cph = kCalPopWinH - kCalPopPadLogical * 2.f - 12.f;
         float cpx = static_cast<float>(W) - cpw - 16.f;
@@ -3611,18 +3630,19 @@ LRESULT CALLBACK DockProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ScreenToClient(hwnd, &pt);
         float px = static_cast<float>(pt.x), py = static_cast<float>(pt.y);
         float W = static_cast<float>(g.sDock.w), H = static_cast<float>(g.sDock.h);
+        float effScale = g.DockScale();
         float dockX, dockY, dockW, dockH;
         std::vector<float> centers;
-        g.ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers);
+        g.ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers, &effScale);
         if (PointInRoundRect(px, py, dockX, dockY, dockW, dockH, 24.f * g.dpr)) return HTCLIENT;
         // Also keep lifted magnified icons clickable
-        float baseIcon = g.DockBaseIcon();
+        float baseIcon = 48.f * effScale * g.dpr;
         for (int i = 0; i < static_cast<int>(g.dock.size()); ++i) {
             const auto& it = g.dock[i];
             float sz = baseIcon * it.scale;
             float lift = (it.scale - 1.0f) * 18.f * g.dpr;
             float ix = centers[i] - sz * 0.5f;
-            float iy = dockY + dockH - 15.f * g.DockScale() * g.dpr - sz - lift - it.bounce * g.dpr;
+            float iy = dockY + dockH - 15.f * effScale * g.dpr - sz - lift - it.bounce * g.dpr;
             if (px >= ix && px <= ix + sz && py >= iy && py <= iy + sz) return HTCLIENT;
         }
         if (g.dockHover >= 0) {
@@ -3740,6 +3760,9 @@ LRESULT CALLBACK WidgetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 g.ShowToast(L"Refreshing weather...", L"\uE753");
             }
         }
+        return 0;
+    case WM_CAPTURECHANGED:
+        if (ww->dragging) { ww->dragging = false; g.SaveCurrentSettings(); g.MarkDirty(g.WidgetDirtyBit(ww)); }
         return 0;
     case WM_RBUTTONUP: { POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }; ClientToScreen(hwnd, &pt); g.ShowContextMenu(g.sMenu.hwnd, pt); return 0; }
     }
@@ -3888,6 +3911,10 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         else if (actIdx == 2) PostQuitMessage(0);
         return 0;
     }
+    case WM_CAPTURECHANGED:
+        g.draggingVol = false;
+        g.draggingBright = false;
+        return 0;
     case WM_KEYDOWN: if (wp == VK_ESCAPE) g.TogglePanel(); return 0;
     case WM_ACTIVATE:
         if (LOWORD(wp) == WA_INACTIVE && g.showPanel) {
@@ -3955,8 +3982,11 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEMOVE: {
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
-        TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
-        TrackMouseEvent(&tme);
+        if (!g.settingsMouseIn) {
+            g.settingsMouseIn = true;
+            TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
+            TrackMouseEvent(&tme);
+        }
         if (g.settingsDragSlider >= 0) {
             applySlider(g.settingsDragSlider, x);
             return 0;
@@ -3973,7 +4003,11 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (nh != g.settingsHoverId) { g.settingsHoverId = nh; g.MarkDirty(ShellApp::DIRTY_SETTINGS); }
         return 0;
     }
-    case WM_MOUSELEAVE: g.settingsHoverId = -1; g.MarkDirty(ShellApp::DIRTY_SETTINGS); return 0;
+    case WM_MOUSELEAVE: g.settingsMouseIn = false; g.settingsHoverId = -1; g.MarkDirty(ShellApp::DIRTY_SETTINGS); return 0;
+    case WM_CAPTURECHANGED:
+        if (g.settingsDragSlider >= 0) { g.settingsDragSlider = -1; g.SaveCurrentSettings(); }
+        g.settingsDragging = false;
+        return 0;
     case WM_LBUTTONDOWN: {
         if (!g.showSettings) return 0;
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
@@ -4122,6 +4156,12 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (g.settingsCityFocused) {
             bool ctrl = (GetKeyState(VK_CONTROL) < 0);
             if (ctrl && wp == 'A') { g.settingsCitySelAll = !g.weatherCity.empty(); g.MarkDirty(ShellApp::DIRTY_SETTINGS); return 0; }
+            if (ctrl && wp == 'C') {
+                if (!g.weatherCity.empty() && g.CopyTextToClipboard(hwnd, g.weatherCity)) {
+                    g.ShowToast(L"Copied city", L"\uE8C8");
+                }
+                return 0;
+            }
             if (ctrl && wp == 'V') {
                 std::wstring p = g.PasteTextFromClipboard(hwnd);
                 if (!p.empty()) {
@@ -4139,7 +4179,18 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
         }
         return 0;
-    case WM_CLOSE: g.showSettings = false; g.MarkDirty(ShellApp::DIRTY_SETTINGS); return 0;
+    case WM_CLOSE:
+        g.showSettings = false;
+        g.settingsCityFocused = false;
+        g.settingsCitySelAll = false;
+        if (g.settingsDragging || g.settingsDragSlider >= 0) {
+            g.settingsDragging = false;
+            g.settingsDragSlider = -1;
+            ReleaseCapture();
+        }
+        g.SaveCurrentSettings();
+        g.MarkDirty(ShellApp::DIRTY_SETTINGS);
+        return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -4161,8 +4212,11 @@ LRESULT CALLBACK CalPopProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEMOVE: {
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
-        TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
-        TrackMouseEvent(&tme);
+        if (!g.calMouseIn) {
+            g.calMouseIn = true;
+            TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
+            TrackMouseEvent(&tme);
+        }
         int nh = -1;
         if (ShellApp::PtInR(x, y, rc.prevBtn)) nh = 0;
         else if (ShellApp::PtInR(x, y, rc.todayBtn)) nh = 1;
@@ -4170,7 +4224,7 @@ LRESULT CALLBACK CalPopProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (nh != g.calHoverId) { g.calHoverId = nh; g.MarkDirty(ShellApp::DIRTY_CALPOP); }
         return 0;
     }
-    case WM_MOUSELEAVE: g.calHoverId = -1; g.MarkDirty(ShellApp::DIRTY_CALPOP); return 0;
+    case WM_MOUSELEAVE: g.calMouseIn = false; g.calHoverId = -1; g.MarkDirty(ShellApp::DIRTY_CALPOP); return 0;
     case WM_LBUTTONUP: {
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
         if (ShellApp::PtInR(x, y, rc.prevBtn)) {
@@ -4371,13 +4425,22 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         return (coreOk && gfxOk) ? 0 : 2;
     }
 
-    // Preview screenshot exports (--preview-shot, --preview-shot-light, --preview-shot-settings, --preview-shot-dpi150)
+    // Preview screenshot exports (--preview-shot, --preview-shot-light, --preview-shot-settings <path> [tab], --preview-shot-dpi150)
     if (cmdLine && std::wcsstr(cmdLine, L"--preview-shot-settings")) {
         const wchar_t* p = std::wcsstr(cmdLine, L"--preview-shot-settings") + 23;
-        while (*p == L' ' || *p == L'"') ++p;
-        std::wstring out = p;
-        while (!out.empty() && (out.back() == L'"' || out.back() == L' ')) out.pop_back();
-        bool ok = g.gfx.Init(1280, 720, 1.0f) && g.SavePreviewSettingsBmp(out, 0);
+        while (*p == L' ') ++p;
+        std::wstring out;
+        if (*p == L'"') {
+            ++p;
+            while (*p && *p != L'"') out.push_back(*p++);
+            if (*p == L'"') ++p;
+        } else {
+            while (*p && *p != L' ') out.push_back(*p++);
+        }
+        while (*p == L' ') ++p;
+        int tabIdx = 0;
+        if (*p >= L'0' && *p <= L'2') tabIdx = *p - L'0';
+        bool ok = g.gfx.Init(1280, 720, 1.0f) && g.SavePreviewSettingsBmp(out, tabIdx);
         g.Cleanup();
         CoUninitialize();
         return ok ? 0 : 3;
@@ -4589,7 +4652,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         }
         if (g.showSettings && g.settingsCityFocused) {
             bool caretOn = std::fmod(g.caretPhase, 1.0f) < 0.54f;
-            if (caretOn != g.lastCaretOn) { g.lastCaretOn = caretOn; g.MarkDirty(ShellApp::DIRTY_SETTINGS); }
+            if (caretOn != g.lastSettingsCaretOn) { g.lastSettingsCaretOn = caretOn; g.MarkDirty(ShellApp::DIRTY_SETTINGS); }
         }
 
         bool wf = g.weather.shared->fetching.load();

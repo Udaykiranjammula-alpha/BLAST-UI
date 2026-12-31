@@ -74,7 +74,7 @@ constexpr float kSearchPadLogical     = 12.0f;
 constexpr float kSettingsWinW         = 548.0f;
 constexpr float kSettingsWinH         = 536.0f;
 constexpr float kSettingsPadLogical   = 12.0f;
-constexpr float kCalPopWinW           = 308.0f;
+constexpr float kCalPopWinW           = 324.0f;
 constexpr float kCalPopWinH           = 334.0f;
 constexpr float kCalPopPadLogical     = 12.0f;
 constexpr float kMenuBarHLogical      = 38.0f;
@@ -355,12 +355,12 @@ inline bool CheckSettingsLayoutNoClip(float dpr) {
                     (b.tabsTop + b.tabsH + 8.0f * dpr <= b.bodyTop) &&
                     (b.footerTop + b.footerH + 8.0f * dpr <= ch);
     float bodyH = b.bodyBottom - b.bodyTop;
-    // Tab 0 (Optics): presets(40) + gap(10) + 4 sliders(4*46=184) + gap(10) + dark toggle(36) + gap(10) + action row(34) = 324
-    bool opticsOk = (324.0f * dpr <= bodyH);
-    // Tab 1 (Dock & Shell): dock size card(54) + 3 toggles(3*48=144) + 3 gaps(3*10=30) = 228
-    bool dockOk = (228.0f * dpr <= bodyH);
-    // Tab 2 (Clock & Widgets): 3 toggles(3*38=114) + city input(40) + 4 widget chips(36) + reset row(34) + gaps(5*9=45) = 269
-    bool clockOk = (269.0f * dpr <= bodyH);
+    // Tab 0 (Optics): presets(36)+gap(10) + 4 sliders(3*47+42=183)+gap(9) + dark toggle(36)+gap(8) + action row(34) = 316
+    bool opticsOk = (316.0f * dpr <= bodyH);
+    // Tab 1 (Dock & Shell): dock size card(68)+gap(12) + 3 toggles(2*58+48=164) = 244
+    bool dockOk = (244.0f * dpr <= bodyH);
+    // Tab 2 (Clock & Widgets): 3 toggles(2*45+38+9=137) + city input(38+10=48) + widgets lbl+chips(52+12=64) + reset row(34) = 283
+    bool clockOk = (283.0f * dpr <= bodyH);
     return chromeOk && opticsOk && dockOk && clockOk;
 }
 
@@ -388,7 +388,9 @@ inline bool CheckCalendarPopoverLayoutNoClip(float dpr) {
     float cw = (kCalPopWinW - kCalPopPadLogical * 2.0f) * dpr;
     float ch = (kCalPopWinH - kCalPopPadLogical * 2.0f - 12.0f) * dpr;
     float row5Bot = b.row0Top + 5.0f * b.rowStep + b.rowH;
-    return (cw >= 260.0f * dpr) &&
+    // Header horizontal clearance: padL(16) + max month title "September 2026"(~132) + gap(8) + prev(26)+today(54)+next(26)+gaps(8) + padR(14) = 284
+    bool hdrHorizOk = (cw >= 284.0f * dpr);
+    return hdrHorizOk &&
            (b.hdrTop + b.hdrH + 6.0f * dpr <= b.dowTop) &&
            (b.dowTop + b.dowH + 2.0f * dpr <= b.row0Top) &&
            (row5Bot + 6.0f * dpr <= b.footerTop) &&
@@ -485,6 +487,7 @@ inline bool LoadSettingsIni(const std::wstring& path, ShellSettings& s) {
     if (_wfopen_s(&f, path.c_str(), L"r, ccs=UTF-8") != 0 || !f) return false;
     wchar_t line[512]{};
     bool hasX[4]{}, hasY[4]{};
+    bool hasOptRef = false, hasOptBlur = false, hasOptTint = false, hasOptEdge = false;
     while (std::fgetws(line, 512, f)) {
         std::wstring ln = line;
         while (!ln.empty() && (ln.back() == L'\r' || ln.back() == L'\n' || ln.back() == L' ' || ln.back() == L'\t')) ln.pop_back();
@@ -508,10 +511,10 @@ inline bool LoadSettingsIni(const std::wstring& path, ShellSettings& s) {
         }
         else if (k == L"dockScale") s.dockScale = std::isfinite(fv) ? std::clamp(fv, kDockScaleMin, kDockScaleMax) : 1.0f;
         else if (k == L"dockAutoHide") s.dockAutoHide = (iv != 0);
-        else if (k == L"optRefraction") s.optRefraction = std::isfinite(fv) ? std::clamp(fv, kOptRefMin, kOptRefMax) : kPresetOptics[1].refraction;
-        else if (k == L"optBlur") s.optBlur = std::isfinite(fv) ? std::clamp(fv, kOptBlurMin, kOptBlurMax) : kPresetOptics[1].blur;
-        else if (k == L"optTint") s.optTint = std::isfinite(fv) ? std::clamp(fv, kOptTintMin, kOptTintMax) : kPresetOptics[1].tint;
-        else if (k == L"optEdge") s.optEdge = std::isfinite(fv) ? std::clamp(fv, kOptEdgeMin, kOptEdgeMax) : kPresetOptics[1].edge;
+        else if (k == L"optRefraction") { s.optRefraction = std::isfinite(fv) ? std::clamp(fv, kOptRefMin, kOptRefMax) : kPresetOptics[1].refraction; hasOptRef = true; }
+        else if (k == L"optBlur")       { s.optBlur = std::isfinite(fv) ? std::clamp(fv, kOptBlurMin, kOptBlurMax) : kPresetOptics[1].blur; hasOptBlur = true; }
+        else if (k == L"optTint")       { s.optTint = std::isfinite(fv) ? std::clamp(fv, kOptTintMin, kOptTintMax) : kPresetOptics[1].tint; hasOptTint = true; }
+        else if (k == L"optEdge")       { s.optEdge = std::isfinite(fv) ? std::clamp(fv, kOptEdgeMin, kOptEdgeMax) : kPresetOptics[1].edge; hasOptEdge = true; }
         else if (k == L"autoStart") s.autoStart = (iv != 0);
         else {
             for (int i = 0; i < 4; ++i) {
@@ -523,6 +526,12 @@ inline bool LoadSettingsIni(const std::wstring& path, ShellSettings& s) {
         }
     }
     std::fclose(f);
+    // Preserve v6.0.0 preset optics when upgrading from an INI without explicit opt* keys.
+    const OpticsParams& defOpt = kPresetOptics[std::clamp(s.presetIdx, 0, 3)];
+    if (!hasOptRef)  s.optRefraction = defOpt.refraction;
+    if (!hasOptBlur) s.optBlur       = defOpt.blur;
+    if (!hasOptTint) s.optTint       = defOpt.tint;
+    if (!hasOptEdge) s.optEdge       = defOpt.edge;
     for (int i = 0; i < 4; ++i) s.hasWidgetPos[i] = hasX[i] && hasY[i];
     return true;
 }
@@ -1736,6 +1745,24 @@ inline bool RunCoreSelfTests() {
                         std::fabs(rOob.optBlur - kOptBlurMax) < 0.005f &&
                         std::fabs(rOob.optTint - kOptTintMin) < 0.005f &&
                         std::fabs(rOob.optEdge - kOptEdgeMax) < 0.005f;
+            }
+            // v6.0.0 migration: presetIdx without opt* keys must adopt that preset's optics (Frosted, not Liquid)
+            {
+                FILE* mf = nullptr;
+                if (_wfopen_s(&mf, tmpPath.c_str(), L"w, ccs=UTF-8") == 0 && mf) {
+                    std::fwprintf(mf, L"[shell]\nversion=6.0.0\npresetIdx=2\n");
+                    std::fclose(mf);
+                }
+                ShellSettings rMig{};
+                if (LoadSettingsIni(tmpPath, rMig)) {
+                    iniOk = iniOk && rMig.presetIdx == 2 &&
+                            std::fabs(rMig.optRefraction - kPresetOptics[2].refraction) < 0.005f &&
+                            std::fabs(rMig.optBlur - kPresetOptics[2].blur) < 0.005f &&
+                            std::fabs(rMig.optTint - kPresetOptics[2].tint) < 0.005f &&
+                            std::fabs(rMig.optEdge - kPresetOptics[2].edge) < 0.005f;
+                } else {
+                    iniOk = false;
+                }
             }
             DeleteFileW(tmpPath.c_str());
         }

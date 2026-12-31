@@ -63,8 +63,8 @@ BLAST-UI-BUILD.bat
 Outputs:
 - `build\glass_vs.cso` (`vs_5_0`, `668` B) &amp; `build\glass_ps.cso` (`ps_5_0`, `99,056` B)
 - `build\BLAST-UI.res` (7-layer `16`–`256` px 32-bpp icon + `VERSIONINFO` `7.0.0.0`)
-- `build\BLAST UI.exe` (`542,208` B, MIT Liquid Glass Desktop Shell v7.0.0)
-- `build\BLAST-UI-Setup.exe` (`2,467,346` B, Inno Setup 6 per-user installer)
+- `build\BLAST UI.exe` (`543,744` B, MIT Liquid Glass Desktop Shell v7.0.0)
+- `build\BLAST-UI-Setup.exe` (`2,468,460` B, Inno Setup 6 per-user installer)
 
 Run automated checks &amp; previews:
 ```bat
@@ -77,8 +77,8 @@ Run automated checks &amp; previews:
 
 ## Verified Checksums (`v7.0.0`)
 
-- **`BLAST-UI-Setup.exe`** (`2,467,346` B): `a5962c97614b2746f473bed906ff440cf38df6b02d8e21932731d3b5f30af301`
-- **`BLAST-UI-Portable-v7.0.0.zip`** (`318,951` B): `48c4fc34013366e90ccfd55b868505864e45b38e5b21e1ef2a2543fba2ec622a`
+- **`BLAST-UI-Setup.exe`** (`2,468,460` B): `d3aa16400bb44090af09842583ad5fc80fb1ca7ccae3a5feede3ef76d026efe8`
+- **`BLAST-UI-Portable-v7.0.0.zip`** (`323,736` B): `31614b2693ca1ab95e6ce0d99c8156983fca3d0bc88c806b2ce4819914f91509`
 - Full checksum list (including `BLAST-UI-by-Udaykiran-Jammula-v7.0.0-MIT-Package.zip`) is published in `SHA256SUMS.txt` on the [v7.0.0 GitHub Release](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v7.0.0).
 
 ## Licensing &amp; Attribution
