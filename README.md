@@ -27,12 +27,12 @@
 | Component | Details |
 |---|---|
 | **Live / Preview Geometry Parity** | Single source-of-truth logical constants in `src/shell_core.hpp` shared by `InitWidgetLayout()`, `RenderWidgetWin()`, `SavePreviewBmp()`, and `--self-test` — fixing live widget clipping across Clock, Status (`CPU`/`RAM`/`BAT`), 6-row Calendar months, and Weather detail lines at 100%, 125%, and 150% DPI |
-| **Click-Through Transparent Air** | `WM_NCHITTEST` → `HTTRANSPARENT` outside the glass pill / magnified icons / tooltip on the Dock, and outside the rounded glass card bounds on all 4 Widgets, Quick Panel, and Quick Search (Toast is always click-through) |
+| **Click-Through Transparent Air** | Real cross-process click-through (`WS_EX_LAYERED \| WS_EX_TRANSPARENT` toggled dynamically by cursor hit-test alongside `WM_NCHITTEST` → `HTTRANSPARENT`) outside the glass pill / magnified icons / tooltip on the Dock, and outside the rounded glass card bounds on all 4 Widgets, Quick Panel, and Quick Search (Toast is always click-through) — zero shadow clipping |
 | **Persistent Settings &amp; System Tray** | Saves widget positions, master + per-widget visibility, Dark Mode, Quiet Mode, and Glass Style in `%APPDATA%\BLAST UI\settings.ini` (guarded against `--self-test`/`--preview-shot` writes). Full `Shell_NotifyIcon` tray menu with `TaskbarCreated` recovery |
 | **Spring Glass Toast Banner** | Top-center frosted glass toast overlay for Glass Style switches, `glass.hlsl` hot-reload (success/error), copied math results, layout reset, Dark/Quiet/Taskbar toggles, and Weather refresh |
 | **Upgraded Quick Search (`Alt+Space`)** | `Ctrl+V` paste, `Ctrl+C` copy math/query, `Ctrl+A` select-all with visual highlight, `Ctrl+Backspace` word delete, Start Menu `.lnk` deduplication across common + user folders, relevance scoring (`exact > prefix > word-boundary > substring`), and live open windows (`Switch to window`) |
 | **Dock Right-Click Menu** | Right-click any Dock icon for `Open New` / `Focus` / `Restore` / `Minimize` / `Close` context actions on live running Windows windows, alongside custom glossy squircle icons and UWP/`WindowsTerminal.exe` deduplication |
-| **Idle-Aware DXGI &amp; DPI Robustness** | Skips redundant `GenerateMips` and swap-chain redraws when idle or on `DXGI_ERROR_WAIT_TIMEOUT`; exponential backoff &amp; permanent-error stop for `DuplicateOutput` (`DXGI_ERROR_UNSUPPORTED`/`E_ACCESSDENIED`); cached D2D rim stop collections; dynamic `WM_DISPLAYCHANGE` / `WM_DPICHANGED` font &amp; surface rescaling |
+| **Idle-Aware DXGI &amp; DPI Robustness** | Canonical `fi.LastPresentTime.QuadPart != 0` capture check (ignores cursor-only updates) with idle throttling (`150ms` idle vs `16ms` active), per-surface dirty bitmask, cached `StrokeGlassRim()`/`FillSpecularTop()` gradient brushes, exponential backoff &amp; permanent-error stop for `DuplicateOutput`, and proportional `WM_DISPLAYCHANGE` / `WM_DPICHANGED` widget/toast/wallpaper rescaling |
 | **Safety Watchdog &amp; Clean Exit** | `--watchdog <pid>` restores `Shell_TrayWnd` on crash/exit; `WM_CLOSE` on both Menu Bar and Dock exits gracefully, saves `settings.ini`, removes tray icon, and stops the watchdog cleanly |
 
 ## Shortcuts
@@ -61,8 +61,8 @@ BLAST-UI-BUILD.bat
 Outputs:
 - `build\glass_vs.cso` (`vs_5_0`, `668` B) &amp; `build\glass_ps.cso` (`ps_5_0`, `99,056` B)
 - `build\BLAST-UI.res` (7-layer `16`–`256` px 32-bpp icon + `VERSIONINFO` `6.0.0.0`)
-- `build\BLAST UI.exe` (`438,272` B, MIT Liquid Glass Desktop Shell v6.0.0)
-- `build\BLAST-UI-Setup.exe` (`2,431,993` B, Inno Setup 6 per-user installer)
+- `build\BLAST UI.exe` (`444,416` B, MIT Liquid Glass Desktop Shell v6.0.0)
+- `build\BLAST-UI-Setup.exe` (`2,434,654` B, Inno Setup 6 per-user installer)
 
 Run automated checks:
 ```bat
@@ -74,9 +74,9 @@ Run automated checks:
 
 ## Verified Checksums (`v6.0.0`)
 
-- **`BLAST-UI-Setup.exe`** (`2,431,993` B): `dd2a7a9019a622db0768fd125c43e5ba975971b7e2f7d56895c0c2e93e0b166e`
-- **`BLAST-UI-Portable-v6.0.0.zip`** (`272,017` B): `65754db7a48c44cdbd2407967e87713ce83cab7c1cda8870d69579a6d070c4f5`
-- **`BLAST-UI-by-Udaykiran-Jammula-v6.0.0-MIT-Package.zip`** (`4,559,171` B): `75ad24fef0f13318a3e47c38821ad1d74469a84235dda2df02e0d20f65fdd4cb`
+- **`BLAST-UI-Setup.exe`** (`2,434,654` B): `4bad418d5bd10216d0743c987e36254e517a4f7603ad8a07d82755f0efb9b540`
+- **`BLAST-UI-Portable-v6.0.0.zip`** (`278,475` B): `6a17ec4d70ae819ce3f81b11138ca89abfd3aaa359fe065603d23709084e504b`
+- **`BLAST-UI-by-Udaykiran-Jammula-v6.0.0-MIT-Package.zip`** (`4,567,246` B): `1dd448280018a2a589245138e4dfab38ccad54ded6cff2a9ea9db6c765569f7a`
 - Full checksum list is published in `SHA256SUMS.txt` on the [v6.0.0 GitHub Release](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v6.0.0).
 
 ## Licensing & Attribution

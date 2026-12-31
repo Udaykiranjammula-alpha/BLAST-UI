@@ -162,9 +162,24 @@ struct ShellApp {
     std::wstring dockCtxTarget;
     std::wstring dockCtxLabel;
 
-    // Idle-aware dirty tracking
+    // Idle-aware per-surface dirty tracking
+    enum DirtyMask : uint32_t {
+        DIRTY_NONE    = 0,
+        DIRTY_MENU    = 1u << 0,
+        DIRTY_DOCK    = 1u << 1,
+        DIRTY_CLOCK   = 1u << 2,
+        DIRTY_STATUS  = 1u << 3,
+        DIRTY_CAL     = 1u << 4,
+        DIRTY_WEATHER = 1u << 5,
+        DIRTY_PANEL   = 1u << 6,
+        DIRTY_SEARCH  = 1u << 7,
+        DIRTY_TOAST   = 1u << 8,
+        DIRTY_WIDGETS = DIRTY_CLOCK | DIRTY_STATUS | DIRTY_CAL | DIRTY_WEATHER,
+        DIRTY_ALL     = 0x1FFu
+    };
     bool isLiveShell = false;
-    bool dirty = true;
+    uint32_t dirtyMask = DIRTY_ALL;
+    DWORD lastPanelDeactivateTick = 0;
     WORD lastClockMinute = 65535;
     bool lastCaretOn = true;
     bool lastWeatherFetching = false;
@@ -203,8 +218,14 @@ struct ShellApp {
     struct DcCache {
         ID2D1SolidColorBrush* solid = nullptr;
         ID2D1GradientStopCollection* rimStops[4]{}; // [dark*2 + strong]
+        ID2D1LinearGradientBrush* rimBrushes[4]{};
+        ID2D1GradientStopCollection* specStops = nullptr;
+        ID2D1LinearGradientBrush* specBrush = nullptr;
         void Release() {
             SafeRel(solid);
+            SafeRel(specBrush);
+            SafeRel(specStops);
+            for (auto& br : rimBrushes) SafeRel(br);
             for (auto& gsc : rimStops) SafeRel(gsc);
         }
     };
@@ -232,23 +253,58 @@ struct ShellApp {
         return c.solid;
     }
 
-    ID2D1GradientStopCollection* GetRimStops(ID2D1DeviceContext* dc, bool dark, bool strong) {
+    ID2D1LinearGradientBrush* GetRimBrush(ID2D1DeviceContext* dc, bool dark, bool strong,
+                                          D2D1_POINT_2F p0, D2D1_POINT_2F p1) {
         if (!dc) return nullptr;
         auto& c = dcCaches[dc];
         int key = (dark ? 2 : 0) + (strong ? 1 : 0);
-        if (c.rimStops[key]) return c.rimStops[key];
-        float topA = dark ? (strong ? 0.58f : 0.42f) : (strong ? 0.94f : 0.84f);
-        float midA = dark ? 0.10f : 0.30f;
-        float botA = dark ? (strong ? 0.34f : 0.24f) : (strong ? 0.66f : 0.50f);
-        D2D1_GRADIENT_STOP stops[4] = {
-            { 0.00f, D2D1::ColorF(1.00f, 1.00f, 1.00f, topA) },
-            { 0.36f, D2D1::ColorF(0.92f, 0.96f, 1.00f, midA) },
-            { 0.70f, D2D1::ColorF(0.66f, 0.88f, 1.00f, midA * 1.15f) },
-            { 1.00f, dark ? D2D1::ColorF(0.72f, 0.88f, 1.00f, botA)
-                          : D2D1::ColorF(1.00f, 1.00f, 1.00f, botA) }
-        };
-        dc->CreateGradientStopCollection(stops, 4, &c.rimStops[key]);
-        return c.rimStops[key];
+        if (!c.rimStops[key]) {
+            float topA = dark ? (strong ? 0.58f : 0.42f) : (strong ? 0.94f : 0.84f);
+            float midA = dark ? 0.10f : 0.30f;
+            float botA = dark ? (strong ? 0.34f : 0.24f) : (strong ? 0.66f : 0.50f);
+            D2D1_GRADIENT_STOP stops[4] = {
+                { 0.00f, D2D1::ColorF(1.00f, 1.00f, 1.00f, topA) },
+                { 0.36f, D2D1::ColorF(0.92f, 0.96f, 1.00f, midA) },
+                { 0.70f, D2D1::ColorF(0.66f, 0.88f, 1.00f, midA * 1.15f) },
+                { 1.00f, dark ? D2D1::ColorF(0.72f, 0.88f, 1.00f, botA)
+                              : D2D1::ColorF(1.00f, 1.00f, 1.00f, botA) }
+            };
+            if (FAILED(dc->CreateGradientStopCollection(stops, 4, &c.rimStops[key]))) return nullptr;
+        }
+        if (!c.rimBrushes[key]) {
+            if (FAILED(dc->CreateLinearGradientBrush(
+                    D2D1::LinearGradientBrushProperties(p0, p1), c.rimStops[key], &c.rimBrushes[key]))) {
+                return nullptr;
+            }
+            return c.rimBrushes[key];
+        }
+        c.rimBrushes[key]->SetStartPoint(p0);
+        c.rimBrushes[key]->SetEndPoint(p1);
+        return c.rimBrushes[key];
+    }
+
+    ID2D1LinearGradientBrush* GetSpecBrush(ID2D1DeviceContext* dc, D2D1_POINT_2F p0, D2D1_POINT_2F p1, float topAlpha) {
+        if (!dc) return nullptr;
+        auto& c = dcCaches[dc];
+        if (!c.specStops) {
+            D2D1_GRADIENT_STOP stops[3] = {
+                { 0.0f,  D2D1::ColorF(1, 1, 1, 1.0f) },
+                { 0.32f, D2D1::ColorF(1, 1, 1, 0.22f) },
+                { 1.0f,  D2D1::ColorF(1, 1, 1, 0.0f) }
+            };
+            if (FAILED(dc->CreateGradientStopCollection(stops, 3, &c.specStops))) return nullptr;
+        }
+        if (!c.specBrush) {
+            if (FAILED(dc->CreateLinearGradientBrush(
+                    D2D1::LinearGradientBrushProperties(p0, p1), c.specStops, &c.specBrush))) {
+                return nullptr;
+            }
+        } else {
+            c.specBrush->SetStartPoint(p0);
+            c.specBrush->SetEndPoint(p1);
+        }
+        c.specBrush->SetOpacity(topAlpha);
+        return c.specBrush;
     }
 
     // Quick Panel interactive state
@@ -294,14 +350,99 @@ struct ShellApp {
         return v;
     }
 
-    void MarkDirty() { dirty = true; }
+    void MarkDirty(uint32_t mask = DIRTY_ALL) { dirtyMask |= mask; }
+
+    // Cross-process click-through helper: Win32 requires WS_EX_LAYERED | WS_EX_TRANSPARENT to route
+    // mouse clicks & WindowFromPoint across processes through transparent air (HTTRANSPARENT alone
+    // only works within the same thread, and WS_EX_TRANSPARENT alone is ignored by hit-testing).
+    // With WS_EX_NOREDIRECTIONBITMAP + DirectComposition, WS_EX_LAYERED preserves full visuals & shadows.
+    static void SetClickThrough(HWND hwnd, bool passThrough) {
+        if (!hwnd) return;
+        LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        LONG_PTR want = passThrough ? (ex | WS_EX_LAYERED | WS_EX_TRANSPARENT)
+                                    : ((ex | WS_EX_LAYERED) & ~WS_EX_TRANSPARENT);
+        if (want != ex) SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want);
+    }
+
+    bool IsPointOnDockInteractive(POINT screenPt) const {
+        if (!sDock.hwnd || !IsWindowVisible(sDock.hwnd)) return false;
+        RECT rc{}; if (!GetWindowRect(sDock.hwnd, &rc)) return false;
+        if (!PtInRect(&rc, screenPt)) return false;
+        float px = static_cast<float>(screenPt.x - rc.left);
+        float py = static_cast<float>(screenPt.y - rc.top);
+        float W = static_cast<float>(sDock.w), H = static_cast<float>(sDock.h);
+        float dockX, dockY, dockW, dockH;
+        std::vector<float> centers;
+        ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers);
+        if (PointInRoundRect(px, py, dockX, dockY, dockW, dockH, 24.f * dpr)) return true;
+        float baseIcon = 48.f * dpr;
+        for (int i = 0; i < static_cast<int>(dock.size()); ++i) {
+            const auto& it = dock[i];
+            float sz = baseIcon * it.scale;
+            float lift = (it.scale - 1.0f) * 18.f * dpr;
+            float ix = centers[i] - sz * 0.5f;
+            float iy = dockY + dockH - 15.f * dpr - sz - lift - it.bounce * dpr;
+            if (px >= ix && px <= ix + sz && py >= iy && py <= iy + sz) return true;
+        }
+        if (dockHover >= 0) {
+            float tipX, tipY, tipW, tipH, tailOff;
+            GetDockTooltipRect(W, H, tipX, tipY, tipW, tipH, tailOff);
+            if (PointInRoundRect(px, py, tipX, tipY, tipW, tipH, 12.f * dpr)) return true;
+        }
+        return false;
+    }
+
+    bool IsPointOnWidgetCard(const WidgetWin& ww, POINT screenPt) const {
+        if (!ww.surf.hwnd || !IsWindowVisible(ww.surf.hwnd)) return false;
+        RECT rc{}; if (!GetWindowRect(ww.surf.hwnd, &rc)) return false;
+        if (!PtInRect(&rc, screenPt)) return false;
+        float px = static_cast<float>(screenPt.x - rc.left);
+        float py = static_cast<float>(screenPt.y - rc.top);
+        float pad = kWidgetPadLogical * dpr;
+        float cw = static_cast<float>(ww.surf.w) - pad * 2.f;
+        float ch = static_cast<float>(ww.surf.h) - pad * 2.f;
+        return PointInRoundRect(px, py, pad, pad, cw, ch, 24.f * dpr);
+    }
+
+    bool IsPointOnPopupCard(const GlassSurface& s, bool open, float animVal, float pad, float ySlideDir, float rad, POINT screenPt) const {
+        if (!open || animVal < 0.05f || !s.hwnd || !IsWindowVisible(s.hwnd)) return false;
+        RECT rc{}; if (!GetWindowRect(s.hwnd, &rc)) return false;
+        if (!PtInRect(&rc, screenPt)) return false;
+        float px = static_cast<float>(screenPt.x - rc.left);
+        float py = static_cast<float>(screenPt.y - rc.top);
+        float ySlide = (1.0f - animVal) * ySlideDir * dpr;
+        float qw = static_cast<float>(s.w) - pad * 2.f;
+        float qh = static_cast<float>(s.h) - pad * 2.f - 12.f * dpr;
+        return PointInRoundRect(px, py, pad, pad + ySlide, qw, qh, rad * dpr);
+    }
+
+    void SyncClickThroughRegions() {
+        POINT cur{}; GetCursorPos(&cur);
+        if (sDock.hwnd) {
+            SetClickThrough(sDock.hwnd, !IsPointOnDockInteractive(cur));
+        }
+        for (auto* ww : AllWidgets()) {
+            if (!ww->surf.hwnd) continue;
+            bool pass = !ww->dragging && !IsPointOnWidgetCard(*ww, cur);
+            SetClickThrough(ww->surf.hwnd, pass);
+        }
+        if (sPanel.hwnd) {
+            bool pass = !(draggingVol || draggingBright) &&
+                        !IsPointOnPopupCard(sPanel, showPanel, panelAnim.val, kPanelPadLogical * dpr, -18.0f, 26.0f, cur);
+            SetClickThrough(sPanel.hwnd, pass);
+        }
+        if (sSearch.hwnd) {
+            bool pass = !IsPointOnPopupCard(sSearch, showSearch, searchAnim.val, kSearchPadLogical * dpr, 16.0f, 26.0f, cur);
+            SetClickThrough(sSearch.hwnd, pass);
+        }
+    }
 
     void ShowToast(const std::wstring& text, const wchar_t* glyph = L"\uE946", bool isError = false, float duration = 2.2f) {
         toastText = text;
         toastGlyph = glyph ? glyph : L"\uE946";
         toastIsError = isError;
         toastTimer = duration;
-        MarkDirty();
+        MarkDirty(DIRTY_TOAST);
         if (sToast.hwnd && !hiddenForFullscreen) {
             int tw = std::clamp(S(std::max(190.0f, gfx.MeasureTextWidth(toastText, gfx.fMenuBold, 420.0f * dpr) / std::max(0.5f, dpr) + 66.0f)), S(190.0f), S(480.0f));
             int th = S(58.0f);
@@ -420,6 +561,7 @@ struct ShellApp {
                 AppendMenuW(m, MF_STRING, CMD_QUIT, L"Quit BLAST UI");
                 SetForegroundWindow(owner);
                 TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, screenPt.x, screenPt.y, 0, owner, nullptr);
+                PostMessageW(owner, WM_NULL, 0, 0);
                 DestroyMenu(m);
                 return;
             }
@@ -438,6 +580,7 @@ struct ShellApp {
         AppendMenuW(m, MF_STRING, CMD_DOCK_CLOSE, L"Close Window");
         SetForegroundWindow(owner);
         TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, screenPt.x, screenPt.y, 0, owner, nullptr);
+        PostMessageW(owner, WM_NULL, 0, 0);
         DestroyMenu(m);
     }
 
@@ -447,6 +590,14 @@ struct ShellApp {
         if (h == wCal.surf.hwnd)     return &wCal;
         if (h == wWeather.surf.hwnd) return &wWeather;
         return nullptr;
+    }
+
+    uint32_t WidgetDirtyBit(const WidgetWin* w) const {
+        if (w == &wClock)   return DIRTY_CLOCK;
+        if (w == &wStatus)  return DIRTY_STATUS;
+        if (w == &wCal)     return DIRTY_CAL;
+        if (w == &wWeather) return DIRTY_WEATHER;
+        return DIRTY_WIDGETS;
     }
 
     std::vector<WidgetWin*> AllWidgets() {
@@ -717,12 +868,11 @@ struct ShellApp {
     }
     void TogglePanel() {
         showPanel = !showPanel;
-        MarkDirty();
+        MarkDirty(DIRTY_PANEL | DIRTY_DOCK | DIRTY_MENU);
         if (sPanel.hwnd) {
             if (showPanel) {
                 vol = audio.GetVolume();
                 muted = audio.IsMuted();
-                darkMode = IsSystemDarkMode();
                 wifiOnline = IsNetworkConnected();
                 bright.Init(mon);
                 brightness = bright.level;
@@ -734,7 +884,7 @@ struct ShellApp {
     }
     void ToggleSearch() {
         showSearch = !showSearch;
-        MarkDirty();
+        MarkDirty(DIRTY_SEARCH | DIRTY_DOCK | DIRTY_MENU);
         if (sSearch.hwnd) {
             if (showSearch) {
                 query.clear();
@@ -742,8 +892,11 @@ struct ShellApp {
                 searchFilter = SearchFilter::All;
                 searchHover = -1;
                 caretPhase = 0.0f;
-                // Snapshot live open windows so Quick Search includes "Switch to window" results
-                liveWindows = EnumerateRunningWindows(OwnHwnds(), 12);
+                // Snapshot live open windows consistently with the main loop (10 max)
+                // and rebuild dock icon cache so newly opened windows display real icons immediately.
+                liveWindows = EnumerateRunningWindows(OwnHwnds(), 10);
+                RebuildDockList(sDock.d2dCtx);
+                SyncDockWindowSize();
                 liveSearchEntries.clear();
                 for (const auto& lw : liveWindows) {
                     wchar_t hbuf[32]{};
@@ -769,10 +922,11 @@ struct ShellApp {
         mathResult.clear();
         matches.clear();
         searchSel = 0;
-        MarkDirty();
-        if (!query.empty()) {
-            math_eval::TryEval(query, mathResult);
-            std::wstring q = ToLower(query);
+        MarkDirty(DIRTY_SEARCH);
+        std::wstring qTrim = TrimWhitespace(query);
+        if (!qTrim.empty()) {
+            math_eval::TryEval(qTrim, mathResult);
+            std::wstring q = ToLower(qTrim);
             struct Scored { const SearchEntry* e; int score; };
             std::vector<Scored> scored;
             auto consider = [&](const SearchEntry& e) {
@@ -966,33 +1120,14 @@ struct ShellApp {
                                                    : D2D1::ColorF(0.05f, 0.12f, 0.26f, strong ? 0.16f : 0.11f))) {
             dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x - 0.5f, y - 0.5f, x + w + 0.5f, y + h + 0.5f), r + 0.5f, r + 0.5f), obr, 0.9f);
         }
-        if (ID2D1GradientStopCollection* gsc = GetRimStops(dc, darkMode, strong)) {
-            ID2D1LinearGradientBrush* lg = nullptr;
-            if (SUCCEEDED(dc->CreateLinearGradientBrush(
-                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(x, y), D2D1::Point2F(x + w, y + h)),
-                    gsc, &lg))) {
-                dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), lg, sw);
-                lg->Release();
-            }
+        if (auto* lg = GetRimBrush(dc, darkMode, strong, D2D1::Point2F(x, y), D2D1::Point2F(x + w, y + h))) {
+            dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), lg, sw);
         }
     }
     void FillSpecularTop(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r, float topAlpha = 0.22f) {
-        if (w <= 0 || h <= 0) return;
-        D2D1_GRADIENT_STOP stops[3] = {
-            { 0.0f, D2D1::ColorF(1, 1, 1, topAlpha) },
-            { 0.32f, D2D1::ColorF(1, 1, 1, topAlpha * 0.22f) },
-            { 1.0f, D2D1::ColorF(1, 1, 1, 0.0f) }
-        };
-        ID2D1GradientStopCollection* gsc = nullptr;
-        if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 3, &gsc))) {
-            ID2D1LinearGradientBrush* lg = nullptr;
-            if (SUCCEEDED(dc->CreateLinearGradientBrush(
-                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(x, y), D2D1::Point2F(x, y + h)),
-                    gsc, &lg))) {
-                dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), lg);
-                lg->Release();
-            }
-            gsc->Release();
+        if (w <= 0 || h <= 0 || topAlpha <= 0.001f) return;
+        if (auto* lg = GetSpecBrush(dc, D2D1::Point2F(x, y), D2D1::Point2F(x, y + h), topAlpha)) {
+            dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), lg);
         }
     }
     void FillGradientBar(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r,
@@ -1362,18 +1497,10 @@ struct ShellApp {
                           darkMode ? 0.34f : 0.14f, 10.f, 0, 0, 0, th.dockKit, darkMode ? 0.22f : 0.54f, 0.30f, 7.0f,
                           0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
 
-        // Hover tooltip pill using shader/glass.hlsl speech bubble (shape = 3.0)!
-        float tipX = 0, tipY = 0, tipW = 0, tipH = 26.f * dpr;
+        // Hover tooltip pill using shared GetDockTooltipRect() & shader/glass.hlsl speech bubble (shape = 3.0)!
+        float tipX = 0, tipY = 0, tipW = 0, tipH = 26.f * dpr, tailOff = 0.f;
         if (dockHover >= 0 && dockHover < n) {
-            const auto& hi = dock[dockHover];
-            float cx = centers[dockHover];
-            float sz = baseIcon * hi.scale;
-            float lift = (hi.scale - 1.0f) * 18.f * dpr;
-            float iy = dockY + dockH - 15.f * dpr - sz - lift - hi.bounce * dpr;
-            tipW = std::max(64.f * dpr, gfx.MeasureTextWidth(hi.label, gfx.fSmall, 180.f * dpr) + 24.f * dpr);
-            tipX = std::clamp(cx - tipW * 0.5f, 8.f * dpr, W - tipW - 8.f * dpr);
-            tipY = std::max(4.f * dpr, iy - tipH - 12.f * dpr);
-            float tailOff = (cx - (tipX + tipW * 0.5f)) / dpr;
+            GetDockTooltipRect(W, H, tipX, tipY, tipW, tipH, tailOff);
             gfx.DrawGlassRect(s, tipX, tipY, tipW, tipH, 12.f, ox, oy, dpr, P(), 0.99f,
                               darkMode ? 0.52f : 0.22f, 10.f, 0, 0, 0, th.bubbleKit, darkMode ? 0.20f : 0.72f,
                               0.24f, 3.0f, 3.0f, tailOff, 6.0f, 1.0f, darkMode ? kDarkGlassTint : nullptr);
@@ -2355,16 +2482,24 @@ struct ShellApp {
         return ok;
     }
 
-    void HandleDisplayOrDpiChange(float newDpr) {
-        mon = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    void HandleDisplayOrDpiChange(float newDpr, HMONITOR targetMon = nullptr) {
+        HMONITOR m = targetMon ? targetMon : MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+        mon = m;
         MONITORINFO mi{ sizeof(mi) };
         if (GetMonitorInfoW(mon, &mi)) {
             monX = mi.rcMonitor.left; monY = mi.rcMonitor.top;
             monW = mi.rcMonitor.right - mi.rcMonitor.left;
             monH = mi.rcMonitor.bottom - mi.rcMonitor.top;
         }
+        float oldDpr = std::max(0.5f, dpr);
         dpr = std::clamp(newDpr, 0.75f, 3.0f);
+        float scale = dpr / oldDpr;
         gfx.CreateFonts(dpr);
+
+        if (!gfx.usingLiveCapture) {
+            gfx.EnsureDesktopTex(static_cast<UINT>(monW), static_cast<UINT>(monH));
+            gfx.FillFallbackDesktop(0.0f);
+        }
 
         if (sMenu.hwnd) {
             int mh = S(kMenuBarHLogical);
@@ -2374,15 +2509,17 @@ struct ShellApp {
         lastDockCount = -1;
         SyncDockWindowSize();
 
-        // Rescale widgets and clamp positions inside new monitor bounds
+        // Rescale widget positions & sizes proportionally, then clamp inside monitor bounds
         auto widgets = AllWidgets();
         for (int i = 0; i < 4; ++i) {
             float iw = 0, ih = 0;
             GetWidgetInnerLogicalSize(i, iw, ih);
             widgets[i]->w = S(iw + kWidgetPadLogical * 2.0f);
             widgets[i]->h = S(ih + kWidgetPadLogical * 2.0f);
-            int cx = std::clamp<int>(static_cast<int>(widgets[i]->x), monX + 2, std::max<int>(monX + 2, monX + monW - widgets[i]->w - 2));
-            int cy = std::clamp<int>(static_cast<int>(widgets[i]->y), monY + S(36), std::max<int>(monY + S(36), monY + monH - widgets[i]->h - 2));
+            int relX = static_cast<int>(std::lround((widgets[i]->x - monX) * scale));
+            int relY = static_cast<int>(std::lround((widgets[i]->y - monY) * scale));
+            int cx = std::clamp<int>(monX + relX, monX + 2, std::max<int>(monX + 2, monX + monW - widgets[i]->w - 2));
+            int cy = std::clamp<int>(monY + relY, monY + S(36), std::max<int>(monY + S(36), monY + monH - widgets[i]->h - 2));
             widgets[i]->x = static_cast<float>(cx);
             widgets[i]->y = static_cast<float>(cy);
             widgets[i]->animX.Snap(widgets[i]->x);
@@ -2402,7 +2539,15 @@ struct ShellApp {
             SetWindowPos(sSearch.hwnd, nullptr, monX + (monW - srW) / 2, monY + monH / 5, srW, srH, SWP_NOZORDER | SWP_NOACTIVATE);
             gfx.ResizeSurface(sSearch, static_cast<UINT>(srW), static_cast<UINT>(srH));
         }
-        MarkDirty();
+        if (sToast.hwnd) {
+            int tw = toastText.empty()
+                ? S(260)
+                : std::clamp(S(std::max(190.0f, gfx.MeasureTextWidth(toastText, gfx.fMenuBold, 420.0f * dpr) / std::max(0.5f, dpr) + 66.0f)), S(190.0f), S(480.0f));
+            int th = S(58.0f);
+            SetWindowPos(sToast.hwnd, nullptr, monX + (monW - tw) / 2, monY + S(44.0f), tw, th, SWP_NOZORDER | SWP_NOACTIVATE);
+            gfx.ResizeSurface(sToast, static_cast<UINT>(tw), static_cast<UINT>(th));
+        }
+        MarkDirty(DIRTY_ALL);
     }
 
     void Cleanup() {
@@ -2441,19 +2586,23 @@ LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     switch (msg) {
     case WM_TRAYICON:
-        if (LOWORD(lp) == WM_LBUTTONUP) g.TogglePanel();
+        if (LOWORD(lp) == WM_LBUTTONUP) {
+            // Avoid double-toggle: clicking the tray icon deactivates Quick Panel milliseconds earlier.
+            if (!g.showPanel && (GetTickCount() - g.lastPanelDeactivateTick) < 280) return 0;
+            g.TogglePanel();
+        }
         else if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) g.ShowTrayMenu(hwnd);
         return 0;
     case WM_DISPLAYCHANGE: {
         HDC sdc = GetDC(nullptr);
         float newDpr = GetDeviceCaps(sdc, LOGPIXELSX) / 96.0f;
         ReleaseDC(nullptr, sdc);
-        g.HandleDisplayOrDpiChange(newDpr);
+        g.HandleDisplayOrDpiChange(newDpr, MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
         return 0;
     }
     case WM_DPICHANGED: {
         float newDpr = static_cast<float>(HIWORD(wp)) / 96.0f;
-        g.HandleDisplayOrDpiChange(newDpr);
+        g.HandleDisplayOrDpiChange(newDpr, MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
         return 0;
     }
     case WM_MOUSEMOVE: {
@@ -2470,15 +2619,15 @@ LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         for (int i = 0; i < 8; ++i) {
             if (x >= slots[i].x && x <= slots[i].x + slots[i].w) { g.menuHoverIdx = i; break; }
         }
-        if (g.menuHoverIdx != prev) g.MarkDirty();
+        if (g.menuHoverIdx != prev) g.MarkDirty(ShellApp::DIRTY_MENU);
         return 0;
     }
-    case WM_MOUSELEAVE: g.menuMouseIn = false; g.menuHoverIdx = -1; g.MarkDirty(); return 0;
+    case WM_MOUSELEAVE: g.menuMouseIn = false; g.menuHoverIdx = -1; g.MarkDirty(ShellApp::DIRTY_MENU); return 0;
     case WM_MOUSEWHEEL: {
         int delta = GET_WHEEL_DELTA_WPARAM(wp);
         g.vol = std::clamp(g.vol + (delta > 0 ? 0.04f : -0.04f), 0.f, 1.f);
         g.audio.SetVolume(g.vol);
-        g.MarkDirty();
+        g.MarkDirty(ShellApp::DIRTY_MENU | ShellApp::DIRTY_PANEL);
         return 0;
     }
     case WM_LBUTTONUP: {
@@ -2523,7 +2672,11 @@ LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case CMD_SHORTCUTS:       g.ShowShortcuts(); break;
         case CMD_ABOUT:           g.ShowAbout(); break;
         case CMD_QUIT:            PostQuitMessage(0); break;
-        case CMD_DOCK_OPEN:       if (!g.dockCtxTarget.empty() && g.dockCtxTarget[0] != L'#') g.LaunchTarget(g.dockCtxTarget); break;
+        case CMD_DOCK_OPEN:
+            if (!g.dockCtxTarget.empty() && g.dockCtxTarget != L"#hwnd" && g.dockCtxTarget.rfind(L"#hwnd:", 0) != 0) {
+                g.LaunchTarget(g.dockCtxTarget);
+            }
+            break;
         case CMD_DOCK_FOCUS:
             if (g.dockCtxHwnd && IsWindow(g.dockCtxHwnd)) {
                 if (IsIconic(g.dockCtxHwnd)) ShowWindow(g.dockCtxHwnd, SW_RESTORE);
@@ -2585,15 +2738,15 @@ LRESULT CALLBACK DockProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
             TrackMouseEvent(&tme);
         }
-        g.MarkDirty();
+        g.MarkDirty(ShellApp::DIRTY_DOCK);
         return 0;
     }
-    case WM_MOUSELEAVE: g.dockMouseIn = false; g.dockHover = -1; g.MarkDirty(); return 0;
+    case WM_MOUSELEAVE: g.dockMouseIn = false; g.dockHover = -1; g.MarkDirty(ShellApp::DIRTY_DOCK); return 0;
     case WM_LBUTTONUP:
         if (g.dockHover >= 0 && g.dockHover < static_cast<int>(g.dock.size())) {
             auto& item = g.dock[g.dockHover];
             item.bounceV = 230.f;
-            g.MarkDirty();
+            g.MarkDirty(ShellApp::DIRTY_DOCK);
             if (item.isRunningEntry && item.runningHwnd) {
                 g.ActivateWindow(item.runningHwnd);
             } else if (item.runningHwnd && !item.isFocused && item.target[0] != L'#') {
@@ -2641,14 +2794,14 @@ LRESULT CALLBACK WidgetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ww->dragging = true;
         ww->dragOff = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         SetCapture(hwnd);
-        g.MarkDirty();
+        g.MarkDirty(g.WidgetDirtyBit(ww));
         return 0;
     case WM_MOUSEMOVE:
         if (!ww->mouseIn) {
             ww->mouseIn = true;
             TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
             TrackMouseEvent(&tme);
-            g.MarkDirty();
+            g.MarkDirty(g.WidgetDirtyBit(ww));
         }
         if (ww->dragging) {
             POINT pt{}; GetCursorPos(&pt);
@@ -2658,10 +2811,10 @@ LRESULT CALLBACK WidgetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ww->animY.Snap(ww->y);
             SetWindowPos(hwnd, nullptr, static_cast<int>(ww->x), static_cast<int>(ww->y), 0, 0,
                          SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            g.MarkDirty();
+            g.MarkDirty(g.WidgetDirtyBit(ww));
         }
         return 0;
-    case WM_MOUSELEAVE: ww->mouseIn = false; g.MarkDirty(); return 0;
+    case WM_MOUSELEAVE: ww->mouseIn = false; g.MarkDirty(g.WidgetDirtyBit(ww)); return 0;
     case WM_LBUTTONUP:
         if (ww->dragging) {
             ww->dragging = false;
@@ -2735,8 +2888,8 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
             TrackMouseEvent(&tme);
         }
-        if (g.draggingVol) { handleVol(static_cast<int>(x)); g.MarkDirty(); return 0; }
-        if (g.draggingBright) { handleBright(static_cast<int>(x)); g.MarkDirty(); return 0; }
+        if (g.draggingVol) { handleVol(static_cast<int>(x)); g.MarkDirty(ShellApp::DIRTY_PANEL | ShellApp::DIRTY_MENU); return 0; }
+        if (g.draggingBright) { handleBright(static_cast<int>(x)); g.MarkDirty(ShellApp::DIRTY_PANEL); return 0; }
         int pt = g.panelHoverTile, pm = g.panelHoverMedia, pa = g.panelHoverAction;
         g.panelHoverTile = -1;
         g.panelHoverMedia = -1;
@@ -2754,18 +2907,18 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
         }
         g.panelHoverAction = hitActionPill(x, y);
-        if (pt != g.panelHoverTile || pm != g.panelHoverMedia || pa != g.panelHoverAction) g.MarkDirty();
+        if (pt != g.panelHoverTile || pm != g.panelHoverMedia || pa != g.panelHoverAction) g.MarkDirty(ShellApp::DIRTY_PANEL);
         return 0;
     }
-    case WM_MOUSELEAVE: g.panelMouseIn = false; g.panelHoverTile = g.panelHoverMedia = g.panelHoverAction = -1; g.MarkDirty(); return 0;
+    case WM_MOUSELEAVE: g.panelMouseIn = false; g.panelHoverTile = g.panelHoverMedia = g.panelHoverAction = -1; g.MarkDirty(ShellApp::DIRTY_PANEL); return 0;
     case WM_LBUTTONDOWN: {
         if (!g.showPanel) return 0;
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
         if (x >= pg.innerX && x <= pg.innerX + pg.innerW) {
             if (y >= pg.brightY + 22 * g.dpr && y <= pg.brightY + pg.sliderH) {
-                g.draggingBright = true; SetCapture(hwnd); handleBright(static_cast<int>(x)); g.MarkDirty();
+                g.draggingBright = true; SetCapture(hwnd); handleBright(static_cast<int>(x)); g.MarkDirty(ShellApp::DIRTY_PANEL);
             } else if (y >= pg.volY + 22 * g.dpr && y <= pg.volY + pg.sliderH) {
-                g.draggingVol = true; SetCapture(hwnd); handleVol(static_cast<int>(x)); g.MarkDirty();
+                g.draggingVol = true; SetCapture(hwnd); handleVol(static_cast<int>(x)); g.MarkDirty(ShellApp::DIRTY_PANEL | ShellApp::DIRTY_MENU);
             }
         }
         return 0;
@@ -2817,7 +2970,13 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN: if (wp == VK_ESCAPE) g.TogglePanel(); return 0;
-    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && g.showPanel) { g.showPanel = false; g.MarkDirty(); } return 0;
+    case WM_ACTIVATE:
+        if (LOWORD(wp) == WA_INACTIVE && g.showPanel) {
+            g.showPanel = false;
+            g.lastPanelDeactivateTick = GetTickCount();
+            g.MarkDirty(ShellApp::DIRTY_PANEL | ShellApp::DIRTY_DOCK | ShellApp::DIRTY_MENU);
+        }
+        return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -2866,10 +3025,10 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             int idx = static_cast<int>((y - ry) / sg.rowH);
             if (idx >= 0 && idx < static_cast<int>(g.matches.size())) g.searchHover = idx;
         }
-        if (prevF != g.searchFilterHover || prevH != g.searchHover) g.MarkDirty();
+        if (prevF != g.searchFilterHover || prevH != g.searchHover) g.MarkDirty(ShellApp::DIRTY_SEARCH);
         return 0;
     }
-    case WM_MOUSELEAVE: g.searchFilterHover = -1; g.searchHover = -1; g.MarkDirty(); return 0;
+    case WM_MOUSELEAVE: g.searchFilterHover = -1; g.searchHover = -1; g.MarkDirty(ShellApp::DIRTY_SEARCH); return 0;
     case WM_LBUTTONUP: {
         if (!g.showSearch) return 0;
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
@@ -2961,11 +3120,11 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == VK_ESCAPE) g.ToggleSearch();
-        else if (wp == VK_DOWN && !g.matches.empty()) { g.searchSel = (g.searchSel + 1) % static_cast<int>(g.matches.size()); g.MarkDirty(); }
-        else if (wp == VK_UP && !g.matches.empty()) { g.searchSel = (g.searchSel - 1 + static_cast<int>(g.matches.size())) % static_cast<int>(g.matches.size()); g.MarkDirty(); }
+        else if (wp == VK_DOWN && !g.matches.empty()) { g.searchSel = (g.searchSel + 1) % static_cast<int>(g.matches.size()); g.MarkDirty(ShellApp::DIRTY_SEARCH); }
+        else if (wp == VK_UP && !g.matches.empty()) { g.searchSel = (g.searchSel - 1 + static_cast<int>(g.matches.size())) % static_cast<int>(g.matches.size()); g.MarkDirty(ShellApp::DIRTY_SEARCH); }
         return 0;
     }
-    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && g.showSearch) { g.showSearch = false; g.MarkDirty(); } return 0;
+    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && g.showSearch) { g.showSearch = false; g.MarkDirty(ShellApp::DIRTY_SEARCH | ShellApp::DIRTY_DOCK | ShellApp::DIRTY_MENU); } return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -3077,9 +3236,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     reg(kClsToast, ToastProc);
 
     DWORD exBar = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    DWORD exWid = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    DWORD exPop = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
-    DWORD exToast = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
+    DWORD exDock = exBar | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    DWORD exWid = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    DWORD exPop = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    DWORD exToast = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
 
     int menuH = g.S(kMenuBarHLogical);
     HWND hMenu = CreateWindowExW(exBar, kClsMenu, L"BLAST UI Menu Bar", WS_POPUP | WS_VISIBLE,
@@ -3089,7 +3249,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
 
     int dockW = g.ComputeDockSurfaceW(), dockH = g.S(kDockSurfaceHLogical);
     int dockX = g.monX + (g.monW - dockW) / 2, dockY = g.monY + g.monH - dockH;
-    HWND hDock = CreateWindowExW(exBar, kClsDock, L"BLAST UI Dock", WS_POPUP | WS_VISIBLE,
+    HWND hDock = CreateWindowExW(exDock, kClsDock, L"BLAST UI Dock", WS_POPUP | WS_VISIBLE,
                                  dockX, dockY, dockW, dockH, nullptr, nullptr, hInst, nullptr);
     g.gfx.CreateSurface(g.sDock, hDock, static_cast<UINT>(dockW), static_cast<UINT>(dockH));
     g.LoadPinnedIcons(g.sDock.d2dCtx);
@@ -3126,7 +3286,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
 
     QueryPerformanceFrequency(&g.freq);
     QueryPerformanceCounter(&g.lastTick);
-    g.MarkDirty();
+    g.SyncClickThroughRegions();
+    g.MarkDirty(ShellApp::DIRTY_ALL);
 
     MSG msg{};
     while (msg.message != WM_QUIT) {
@@ -3145,41 +3306,46 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         bool animating = false;
         if (g.showSearch) {
             bool caretOn = std::fmod(g.caretPhase, 1.0f) < 0.54f;
-            if (caretOn != g.lastCaretOn) { g.lastCaretOn = caretOn; g.MarkDirty(); }
+            if (caretOn != g.lastCaretOn) { g.lastCaretOn = caretOn; g.MarkDirty(ShellApp::DIRTY_SEARCH); }
         }
         if (g.media.active && !g.mediaPaused && g.showPanel) {
             g.mediaProgress += dt * 0.012f;
             if (g.mediaProgress > 1.0f) g.mediaProgress = 0.02f;
-            g.MarkDirty();
+            g.MarkDirty(ShellApp::DIRTY_PANEL);
             animating = true;
         }
 
         // Toast countdown
         if (g.toastTimer > 0.0f) {
             g.toastTimer -= dt;
-            if (g.toastTimer <= 0.0f) { g.toastTimer = 0.0f; g.MarkDirty(); }
+            if (g.toastTimer <= 0.0f) { g.toastTimer = 0.0f; g.MarkDirty(ShellApp::DIRTY_TOAST); }
         }
 
         DWORD tick = GetTickCount();
         auto own = g.OwnHwnds();
 
         SYSTEMTIME stNow{}; GetLocalTime(&stNow);
-        if (stNow.wMinute != g.lastClockMinute) { g.lastClockMinute = stNow.wMinute; g.MarkDirty(); }
+        if (stNow.wMinute != g.lastClockMinute) {
+            g.lastClockMinute = stNow.wMinute;
+            g.MarkDirty(ShellApp::DIRTY_MENU | ShellApp::DIRTY_CLOCK | ShellApp::DIRTY_CAL);
+        }
 
         bool wf = g.weather.shared->fetching.load();
-        if (g.lastWeatherFetching && !wf) g.MarkDirty();
+        if (g.lastWeatherFetching && !wf) g.MarkDirty(ShellApp::DIRTY_WEATHER);
         g.lastWeatherFetching = wf;
 
         if (tick - g.lastStatsTick > 1500) {
             int pCpu = g.stats.cpuPct, pRam = g.stats.ramPct, pBat = g.stats.batteryPct;
             g.stats.Sample();
-            if (g.stats.cpuPct != pCpu || g.stats.ramPct != pRam || g.stats.batteryPct != pBat) g.MarkDirty();
+            if (g.stats.cpuPct != pCpu || g.stats.ramPct != pRam || g.stats.batteryPct != pBat) {
+                g.MarkDirty(ShellApp::DIRTY_STATUS | (g.stats.batteryPct != pBat ? ShellApp::DIRTY_MENU : 0u));
+            }
             g.lastStatsTick = tick;
         }
-        if (tick - g.lastTitleTick > 250) {
+        if (tick - g.lastTitleTick > 400) {
             std::wstring prevTitle = g.activeTitle;
             g.activeTitle = ActiveWindowTitle(own);
-            if (g.activeTitle != prevTitle) g.MarkDirty();
+            if (g.activeTitle != prevTitle) g.MarkDirty(ShellApp::DIRTY_MENU);
             g.lastTitleTick = tick;
         }
         if (tick - g.lastHotTick > 500) {
@@ -3188,23 +3354,24 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
             if (attempted) {
                 if (ok) g.ShowToast(L"Reloaded glass.hlsl", L"\uE72C", false);
                 else    g.ShowToast(L"glass.hlsl compile error (kept previous)", L"\uE783", true, 3.2f);
+                g.MarkDirty(ShellApp::DIRTY_ALL);
             }
             g.lastHotTick = tick;
         }
         if (tick - g.lastNetTick > 5000) {
             bool prevNet = g.wifiOnline;
             g.wifiOnline = IsNetworkConnected();
-            if (g.wifiOnline != prevNet) g.MarkDirty();
+            if (g.wifiOnline != prevNet) g.MarkDirty(ShellApp::DIRTY_MENU | ShellApp::DIRTY_PANEL);
             g.lastNetTick = tick;
         }
-        if (tick - g.lastMediaTick > 2000) {
+        if (tick - g.lastMediaTick > (g.showPanel ? 1800u : 3500u)) {
             std::wstring prevMt = g.media.title;
             bool prevAct = g.media.active;
             g.media = DetectNowPlaying();
-            if (g.media.title != prevMt || g.media.active != prevAct) g.MarkDirty();
+            if (g.media.title != prevMt || g.media.active != prevAct) g.MarkDirty(ShellApp::DIRTY_PANEL);
             g.lastMediaTick = tick;
         }
-        if (tick - g.lastWinTick > 700) {
+        if (tick - g.lastWinTick > 1000) {
             std::vector<HWND> prevHwnds;
             for (const auto& lw : g.liveWindows) prevHwnds.push_back(lw.hwnd);
             HWND prevFg = nullptr;
@@ -3222,7 +3389,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
             if (changed) {
                 g.RebuildDockList(g.sDock.d2dCtx);
                 g.SyncDockWindowSize();
-                g.MarkDirty();
+                g.MarkDirty(ShellApp::DIRTY_DOCK);
             }
             g.lastWinTick = tick;
         }
@@ -3234,7 +3401,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
                 ShowWindow(hMenu, c); ShowWindow(hDock, c);
                 if (fs) ShowWindow(hTs, SW_HIDE);
                 g.ApplyWidgetVisibility();
-                g.MarkDirty();
+                g.MarkDirty(ShellApp::DIRTY_ALL);
             }
             g.lastFsTick = tick;
         }
@@ -3244,12 +3411,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         g.panelAnim.Step(g.showPanel ? 1.0f : 0.0f, 340.0f, 24.0f, dt);
         g.searchAnim.Step(g.showSearch ? 1.0f : 0.0f, 360.0f, 26.0f, dt);
         g.toastAnim.Step(g.toastTimer > 0.0f ? 1.0f : 0.0f, 320.0f, 24.0f, dt);
-        if (std::fabs(g.panelAnim.val - prevPan) > 0.001f ||
-            std::fabs(g.searchAnim.val - prevSr) > 0.001f ||
-            std::fabs(g.toastAnim.val - prevTs) > 0.001f) {
-            g.MarkDirty();
-            animating = true;
-        }
+        if (std::fabs(g.panelAnim.val - prevPan) > 0.001f) { g.MarkDirty(ShellApp::DIRTY_PANEL); animating = true; }
+        if (std::fabs(g.searchAnim.val - prevSr) > 0.001f) { g.MarkDirty(ShellApp::DIRTY_SEARCH); animating = true; }
+        if (std::fabs(g.toastAnim.val - prevTs) > 0.001f) { g.MarkDirty(ShellApp::DIRTY_TOAST); animating = true; }
         if (!g.showPanel && g.panelAnim.val < 0.01f && IsWindowVisible(hPan)) ShowWindow(hPan, SW_HIDE);
         if (!g.showSearch && g.searchAnim.val < 0.01f && IsWindowVisible(hSr)) ShowWindow(hSr, SW_HIDE);
         if (g.toastTimer <= 0.0f && g.toastAnim.val < 0.01f && IsWindowVisible(hTs)) ShowWindow(hTs, SW_HIDE);
@@ -3257,29 +3421,32 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         for (int i = 0; i < 8; ++i) {
             float o = g.menuHoverAnim[i];
             g.menuHoverAnim[i] = ExpLerp(o, (g.menuHoverIdx == i) ? 1.0f : 0.0f, 18.0f, dt);
-            if (std::fabs(g.menuHoverAnim[i] - o) > 0.003f) { g.MarkDirty(); animating = true; }
+            if (std::fabs(g.menuHoverAnim[i] - o) > 0.003f) { g.MarkDirty(ShellApp::DIRTY_MENU); animating = true; }
         }
         for (int i = 0; i < 6; ++i) {
             float o = g.panelTileHover[i];
             g.panelTileHover[i] = ExpLerp(o, (g.panelHoverTile == i) ? 1.0f : 0.0f, 18.0f, dt);
-            if (std::fabs(g.panelTileHover[i] - o) > 0.003f) { g.MarkDirty(); animating = true; }
+            if (std::fabs(g.panelTileHover[i] - o) > 0.003f) { g.MarkDirty(ShellApp::DIRTY_PANEL); animating = true; }
         }
         for (int i = 0; i < 3; ++i) {
             float o = g.panelMediaHover[i];
             g.panelMediaHover[i] = ExpLerp(o, (g.panelHoverMedia == i) ? 1.0f : 0.0f, 18.0f, dt);
-            if (std::fabs(g.panelMediaHover[i] - o) > 0.003f) { g.MarkDirty(); animating = true; }
+            if (std::fabs(g.panelMediaHover[i] - o) > 0.003f) { g.MarkDirty(ShellApp::DIRTY_PANEL); animating = true; }
         }
         for (int i = 0; i < 3; ++i) {
             float o = g.panelActionHover[i];
             g.panelActionHover[i] = ExpLerp(o, (g.panelHoverAction == i) ? 1.0f : 0.0f, 18.0f, dt);
-            if (std::fabs(g.panelActionHover[i] - o) > 0.003f) { g.MarkDirty(); animating = true; }
+            if (std::fabs(g.panelActionHover[i] - o) > 0.003f) { g.MarkDirty(ShellApp::DIRTY_PANEL); animating = true; }
         }
 
         // Animate widget snap settling & hover glow
-        for (auto* ww : g.AllWidgets()) {
+        const uint32_t wBits[4] = { ShellApp::DIRTY_CLOCK, ShellApp::DIRTY_STATUS, ShellApp::DIRTY_CAL, ShellApp::DIRTY_WEATHER };
+        auto allW = g.AllWidgets();
+        for (int wi = 0; wi < 4; ++wi) {
+            auto* ww = allW[wi];
             float oh = ww->hoverAnim;
             ww->hoverAnim = ExpLerp(oh, ww->mouseIn ? 1.0f : 0.0f, 14.0f, dt);
-            if (std::fabs(ww->hoverAnim - oh) > 0.003f) { g.MarkDirty(); animating = true; }
+            if (std::fabs(ww->hoverAnim - oh) > 0.003f) { g.MarkDirty(wBits[wi]); animating = true; }
             if (!ww->dragging && ww->surf.hwnd) {
                 float ox = ww->animX.val, oy = ww->animY.val;
                 ww->animX.Step(ww->x, 300.0f, 26.0f, dt);
@@ -3288,15 +3455,20 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
                     SetWindowPos(ww->surf.hwnd, nullptr, static_cast<int>(std::lround(ww->animX.val)),
                                  static_cast<int>(std::lround(ww->animY.val)), 0, 0,
                                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                    g.MarkDirty();
+                    g.MarkDirty(wBits[wi]);
                     animating = true;
                 }
             }
         }
 
         if (!g.hiddenForFullscreen) {
-            bool newDeskFrame = g.gfx.CaptureDesktop();
-            if (newDeskFrame) g.MarkDirty();
+            // Update cross-process WS_EX_TRANSPARENT pass-through on Dock, Widgets, Quick Panel & Quick Search
+            g.SyncClickThroughRegions();
+
+            // Throttle live DXGI capture when idle (150ms = ~6.7Hz vs 16ms when actively hovering/animating)
+            DWORD capInterval = (animating || g.dockMouseIn || g.showPanel || g.showSearch) ? 16u : 150u;
+            bool newDeskFrame = g.gfx.CaptureDesktop(capInterval);
+            if (newDeskFrame) g.MarkDirty(ShellApp::DIRTY_ALL);
 
             // Animate dock magnification & spring bounce
             float dX, dY, dW, dH;
@@ -3317,45 +3489,48 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
                 }
                 float oldSc = g.dock[i].scale;
                 g.dock[i].scale = ExpLerp(oldSc, tgt, 16.0f, dt);
-                if (std::fabs(g.dock[i].scale - oldSc) > 0.002f) { g.MarkDirty(); animating = true; }
+                if (std::fabs(g.dock[i].scale - oldSc) > 0.002f) { g.MarkDirty(ShellApp::DIRTY_DOCK); animating = true; }
                 if (g.dock[i].bounce > 0.f || g.dock[i].bounceV != 0.f) {
                     g.dock[i].bounce += g.dock[i].bounceV * dt;
                     g.dock[i].bounceV -= 920.f * dt;
                     if (g.dock[i].bounce <= 0.f) { g.dock[i].bounce = 0.f; g.dock[i].bounceV = 0.f; }
-                    g.MarkDirty();
+                    g.MarkDirty(ShellApp::DIRTY_DOCK);
                     animating = true;
                 }
             }
-            if (hovered != g.dockHover) { g.dockHover = hovered; g.MarkDirty(); }
+            if (hovered != g.dockHover) { g.dockHover = hovered; g.MarkDirty(ShellApp::DIRTY_DOCK); }
 
-            if (g.dirty || animating) {
-                g.dirty = false;
-                RECT drc{}; GetWindowRect(hDock, &drc);
-                g.RenderMenuBar(g.sMenu, static_cast<float>(0), static_cast<float>(0));
-                g.RenderDock(g.sDock, static_cast<float>(drc.left - g.monX), static_cast<float>(drc.top - g.monY));
-                if (g.showWidgets) {
-                    g.RenderWidgetWin(g.wClock,   0);
-                    g.RenderWidgetWin(g.wStatus,  1);
-                    g.RenderWidgetWin(g.wCal,     2);
-                    g.RenderWidgetWin(g.wWeather, 3);
+            uint32_t mask = g.dirtyMask;
+            if (mask != ShellApp::DIRTY_NONE) {
+                g.dirtyMask = ShellApp::DIRTY_NONE;
+                if (mask & ShellApp::DIRTY_MENU) g.RenderMenuBar(g.sMenu, 0.0f, 0.0f);
+                if (mask & ShellApp::DIRTY_DOCK) {
+                    RECT drc{}; GetWindowRect(hDock, &drc);
+                    g.RenderDock(g.sDock, static_cast<float>(drc.left - g.monX), static_cast<float>(drc.top - g.monY));
                 }
-                if (g.panelAnim.val > 0.01f) {
+                if (g.showWidgets) {
+                    if (mask & ShellApp::DIRTY_CLOCK)   g.RenderWidgetWin(g.wClock,   0);
+                    if (mask & ShellApp::DIRTY_STATUS)  g.RenderWidgetWin(g.wStatus,  1);
+                    if (mask & ShellApp::DIRTY_CAL)     g.RenderWidgetWin(g.wCal,     2);
+                    if (mask & ShellApp::DIRTY_WEATHER) g.RenderWidgetWin(g.wWeather, 3);
+                }
+                if ((mask & ShellApp::DIRTY_PANEL) && g.panelAnim.val > 0.01f) {
                     RECT prc{}; GetWindowRect(hPan, &prc);
                     g.RenderQuickPanel(g.sPanel, static_cast<float>(prc.left - g.monX), static_cast<float>(prc.top - g.monY), g.panelAnim.val);
                 }
-                if (g.searchAnim.val > 0.01f) {
+                if ((mask & ShellApp::DIRTY_SEARCH) && g.searchAnim.val > 0.01f) {
                     RECT src{}; GetWindowRect(hSr, &src);
                     g.RenderSearch(g.sSearch, static_cast<float>(src.left - g.monX), static_cast<float>(src.top - g.monY), g.searchAnim.val);
                 }
-                if (g.toastAnim.val > 0.01f) {
+                if ((mask & ShellApp::DIRTY_TOAST) && g.toastAnim.val > 0.01f) {
                     RECT trc{}; GetWindowRect(hTs, &trc);
                     g.RenderToast(g.sToast, static_cast<float>(trc.left - g.monX), static_cast<float>(trc.top - g.monY), g.toastAnim.val);
                 }
                 g.gfx.dcomp->Commit();
             }
         }
-        // Idle-aware throttling: sleep longer when nothing is animating or dirty (wakes immediately on input!)
-        DWORD waitMs = animating ? 14 : (g.gfx.usingLiveCapture ? 33 : 60);
+        // Idle-aware throttling: wake fast during animations/hover, sleep calmly when idle (wakes immediately on input!)
+        DWORD waitMs = animating ? 14u : (g.dockMouseIn || g.showPanel || g.showSearch ? 33u : 80u);
         MsgWaitForMultipleObjects(0, nullptr, FALSE, waitMs, QS_ALLINPUT);
     }
 

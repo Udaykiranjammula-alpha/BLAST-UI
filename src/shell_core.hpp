@@ -196,8 +196,9 @@ inline bool SaveSettingsIni(const std::wstring& path, const ShellSettings& s) {
     if (slash != std::wstring::npos) {
         CreateDirectoryW(path.substr(0, slash).c_str(), nullptr);
     }
+    std::wstring tmp = path + L".tmp";
     FILE* f = nullptr;
-    if (_wfopen_s(&f, path.c_str(), L"w, ccs=UTF-8") != 0 || !f) return false;
+    if (_wfopen_s(&f, tmp.c_str(), L"w, ccs=UTF-8") != 0 || !f) return false;
     std::fwprintf(f, L"[shell]\n");
     std::fwprintf(f, L"version=%s\n", kAppVersion);
     std::fwprintf(f, L"showWidgets=%d\n", s.showWidgets ? 1 : 0);
@@ -212,6 +213,10 @@ inline bool SaveSettingsIni(const std::wstring& path, const ShellSettings& s) {
         }
     }
     std::fclose(f);
+    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
     return true;
 }
 
@@ -1016,9 +1021,16 @@ inline bool IsWordBoundaryAt(const std::wstring& s, size_t pos) {
     return prev == L' ' || prev == L'-' || prev == L'_' || prev == L'.' || prev == L'/' || prev == L'\\' || prev == L'(';
 }
 
+inline std::wstring TrimWhitespace(std::wstring s) {
+    while (!s.empty() && std::iswspace(s.front())) s.erase(s.begin());
+    while (!s.empty() && std::iswspace(s.back())) s.pop_back();
+    return s;
+}
+
 // Relevance scoring: exact (1000) > prefix (700) > word-boundary (500) > substring (300)
 // plus key matches and small boost for live open windows. Returns 0 for no match.
-inline int ScoreSearchMatch(const std::wstring& queryLower, const SearchEntry& e) {
+inline int ScoreSearchMatch(const std::wstring& queryRaw, const SearchEntry& e) {
+    std::wstring queryLower = TrimWhitespace(ToLower(queryRaw));
     if (queryLower.empty()) return 10;
     std::wstring nameLow = ToLower(e.name);
     int score = 0;
@@ -1244,6 +1256,9 @@ inline bool RunCoreSelfTests() {
                   ScoreSearchMatch(L"note", sePref) > ScoreSearchMatch(L"note", seWord) &&
                   ScoreSearchMatch(L"note", seWord) > ScoreSearchMatch(L"note", seSub) &&
                   ScoreSearchMatch(L"note", seSub) > 0 &&
+                  ScoreSearchMatch(L"  Note  ", seExact) == 1000 &&
+                  ScoreSearchMatch(L"note ", sePref) == 700 &&
+                  ScoreSearchMatch(L"   ", seSub) == 10 &&
                   ScoreSearchMatch(L"zzzzz", seSub) == 0;
 
     // v6.0.0: Ctrl+Backspace DeletePrevWord helper
@@ -1254,6 +1269,10 @@ inline bool RunCoreSelfTests() {
     wordDelOk = wordDelOk && (w1 == L"toggle ");
     DeletePrevWord(w1);
     wordDelOk = wordDelOk && w1.empty();
+    std::wstring wEmpty, wSpaces = L"   ";
+    DeletePrevWord(wEmpty);
+    DeletePrevWord(wSpaces);
+    wordDelOk = wordDelOk && wEmpty.empty() && wSpaces.empty();
 
     // v6.0.0: Click-through rounded rect hit test
     bool hitOk = PointInRoundRect(50, 50, 10, 10, 100, 100, 20) &&

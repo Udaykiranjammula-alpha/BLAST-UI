@@ -119,6 +119,7 @@ struct ShellGfx {
     bool dupPermanentFail = false;
     HRESULT lastDupHr = S_OK;
     DWORD lastDupRetryTick = 0;
+    DWORD lastCapTick = 0;
     DWORD dupBackoffMs = 3000;
     float fontScale = 1.0f;
 
@@ -374,18 +375,21 @@ struct ShellGfx {
         dxgiDev->Release();
     }
 
-    // Returns true ONLY when a new frame was acquired and mipmaps regenerated.
-    bool CaptureDesktop() {
+    // Returns true ONLY when a new desktop image frame was acquired and mipmaps regenerated.
+    // Ignores cursor-only metadata frames (LastPresentTime == 0) to avoid idle GPU/CPU burn.
+    bool CaptureDesktop(DWORD minIntervalMs = 0) {
         if (!texDesktop) return false;
+        DWORD now = GetTickCount();
         if (!dup) {
             if (dupPermanentFail) return false;
-            DWORD now = GetTickCount();
             if (now - lastDupRetryTick > dupBackoffMs) {
                 lastDupRetryTick = now;
                 TryInitDuplication();
             }
             if (!dup) return false;
         }
+        if (minIntervalMs > 0 && (now - lastCapTick) < minIntervalMs) return false;
+        lastCapTick = now;
         DXGI_OUTDUPL_FRAME_INFO fi{};
         IDXGIResource* res = nullptr;
         HRESULT hr = dup->AcquireNextFrame(0, &fi, &res);
@@ -397,12 +401,13 @@ struct ShellGfx {
             if (hr == DXGI_ERROR_UNSUPPORTED || hr == E_ACCESSDENIED) {
                 dupPermanentFail = true;
             }
-            lastDupRetryTick = GetTickCount();
+            lastDupRetryTick = now;
             return false;
         }
         bool updated = false;
-        // Skip redundant GPU copy & GenerateMips when only pointer metadata changed
-        if (fi.TotalMetadataBufferSize > 0 || fi.AccumulatedFrames > 0 || fi.LastPresentTime.QuadPart != 0) {
+        // Per DXGI docs, LastPresentTime != 0 iff desktop image content actually changed
+        // (cursor-only pointer moves keep LastPresentTime == 0 and must not trigger GenerateMips).
+        if (fi.LastPresentTime.QuadPart != 0) {
             ID3D11Texture2D* frame = nullptr;
             if (SUCCEEDED(res->QueryInterface(IID_PPV_ARGS(&frame)))) {
                 D3D11_TEXTURE2D_DESC fd{};
