@@ -1,5 +1,5 @@
 #pragma once
-// BLAST UI v3.0 by Udaykiran Jammula — Direct3D 11 + Direct2D + DirectWrite + DXGI Capture
+// BLAST UI v4.0 by Udaykiran Jammula — Direct3D 11 + Direct2D + DirectWrite + DXGI Capture
 // Uses the MIT-licensed shader/glass.hlsl (derived from BubuOS, Copyright (c) 2026 hellomyfriend19).
 
 #include "shell_core.hpp"
@@ -99,7 +99,7 @@ struct ShellGfx {
     ID3D11BlendState*   blendPremul = nullptr;
     ID3D11RasterizerState* rastScissor = nullptr;
 
-    // Shared desktop capture texture (real DXGI Desktop Duplication OR crisp fallback gradient)
+    // Shared desktop capture texture (real DXGI Desktop Duplication OR crisp fallback wallpaper)
     IDXGIOutputDuplication* dup = nullptr;
     ID3D11Texture2D* texDesktop = nullptr;
     ID3D11ShaderResourceView* srvDesktop = nullptr;
@@ -111,7 +111,9 @@ struct ShellGfx {
     // Shared DirectWrite fonts
     IDWriteTextFormat *fMenu = nullptr, *fMenuBold = nullptr, *fClock = nullptr,
                       *fDate = nullptr, *fTitle = nullptr, *fBody = nullptr,
-                      *fSmall = nullptr, *fSearch = nullptr, *fIcon = nullptr;
+                      *fSmall = nullptr, *fMicro = nullptr, *fSearch = nullptr,
+                      *fTemp = nullptr, *fIcon = nullptr, *fIconSm = nullptr,
+                      *fIconLg = nullptr;
 
     std::wstring shaderPath, shaderStatus = L"DXBC CSO", gpuName = L"Direct3D 11";
     FILETIME lastShaderTime{};
@@ -139,7 +141,6 @@ struct ShellGfx {
             DXGI_ADAPTER_DESC desc{};
             if (SUCCEEDED(ad->GetDesc(&desc))) gpuName = desc.Description;
             ad->GetParent(IID_PPV_ARGS(&factory));
-            // Attempt live DXGI Desktop Duplication (gracefully falls back if unavailable)
             IDXGIOutput* out = nullptr;
             if (SUCCEEDED(ad->EnumOutputs(0, &out))) {
                 IDXGIOutput1* out1 = nullptr;
@@ -176,16 +177,19 @@ struct ShellGfx {
             }
         };
         mkFont(&fMenu,     13.0f, DWRITE_FONT_WEIGHT_MEDIUM);
-        mkFont(&fMenuBold, 13.0f, DWRITE_FONT_WEIGHT_BOLD);
-        mkFont(&fClock,    44.0f, DWRITE_FONT_WEIGHT_LIGHT,    DWRITE_TEXT_ALIGNMENT_CENTER);
-        mkFont(&fDate,     14.0f, DWRITE_FONT_WEIGHT_MEDIUM,   DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fMenuBold, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        mkFont(&fClock,    44.0f, DWRITE_FONT_WEIGHT_LIGHT,     DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fTemp,     30.0f, DWRITE_FONT_WEIGHT_LIGHT,     DWRITE_TEXT_ALIGNMENT_LEADING);
+        mkFont(&fDate,     13.5f, DWRITE_FONT_WEIGHT_MEDIUM,    DWRITE_TEXT_ALIGNMENT_CENTER);
         mkFont(&fTitle,    14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        mkFont(&fBody,     13.0f, DWRITE_FONT_WEIGHT_NORMAL);
+        mkFont(&fBody,     12.5f, DWRITE_FONT_WEIGHT_NORMAL);
         mkFont(&fSmall,    11.5f, DWRITE_FONT_WEIGHT_MEDIUM);
-        mkFont(&fSearch,   20.0f, DWRITE_FONT_WEIGHT_NORMAL);
-        mkFont(&fIcon,     14.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
+        mkFont(&fMicro,    10.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        mkFont(&fSearch,   19.0f, DWRITE_FONT_WEIGHT_NORMAL);
+        mkFont(&fIcon,     14.0f, DWRITE_FONT_WEIGHT_NORMAL,    DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
+        mkFont(&fIconSm,   11.5f, DWRITE_FONT_WEIGHT_NORMAL,    DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
+        mkFont(&fIconLg,   26.0f, DWRITE_FONT_WEIGHT_NORMAL,    DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
 
-        // Constant buffer, sampler, blend, rasterizer
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = sizeof(GlassCB); bd.Usage = D3D11_USAGE_DYNAMIC;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -212,7 +216,6 @@ struct ShellGfx {
         rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.ScissorEnable = TRUE;
         if (FAILED(dev->CreateRasterizerState(&rd, &rastScissor))) return false;
 
-        // Dummy 1x1 SDF texture
         float zero[2] = { 0.0f, 0.0f };
         D3D11_TEXTURE2D_DESC td{};
         td.Width = td.Height = 1; td.MipLevels = 1; td.ArraySize = 1;
@@ -222,11 +225,9 @@ struct ShellGfx {
         dev->CreateTexture2D(&td, &init, &texSdf);
         dev->CreateShaderResourceView(texSdf, nullptr, &srvSdf);
 
-        // Create mipmapped desktop capture target
         EnsureDesktopTex(deskW, deskH);
         FillFallbackDesktop(0.0f);
 
-        // Load MIT shader/glass.hlsl (precompiled CSO first, source hot-reload ready)
         std::wstring dir = ExeDir();
         shaderPath = dir + L"\\glass.hlsl";
         WIN32_FILE_ATTRIBUTE_DATA fa{};
@@ -244,7 +245,7 @@ struct ShellGfx {
         deskW = w; deskH = h;
         D3D11_TEXTURE2D_DESC td{};
         td.Width = w; td.Height = h;
-        td.MipLevels = 0; // full mip chain for glass blur
+        td.MipLevels = 0;
         td.ArraySize = 1;
         td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         td.SampleDesc.Count = 1;
@@ -255,7 +256,7 @@ struct ShellGfx {
         return SUCCEEDED(dev->CreateShaderResourceView(texDesktop, nullptr, &srvDesktop));
     }
 
-    // Crisp fallback liquid-glass wallpaper (used for --self-test, --preview-shot, or when DXGI dup unavailable)
+    // Rich liquid-glass wallpaper (used for --self-test, --preview-shot, or when DXGI dup unavailable)
     void FillFallbackDesktop(float phase) {
         if (!texDesktop) return;
         UINT w = deskW, h = deskH;
@@ -265,24 +266,32 @@ struct ShellGfx {
             float ny = static_cast<float>(y) / std::max(1u, h - 1);
             for (UINT x = 0; x < w; ++x) {
                 float nx = static_cast<float>(x) / std::max(1u, w - 1);
-                float t = 0.55f * nx + 0.45f * ny;
-                float r = 12.f + (28.f - 12.f) * t;
-                float g = 42.f + (106.f - 42.f) * t;
-                float b = 78.f + (146.f - 78.f) * t;
+                float t = 0.50f * nx + 0.50f * ny;
+                float r = 10.f + (26.f - 10.f) * t;
+                float g = 28.f + (76.f - 28.f) * t;
+                float b = 68.f + (142.f - 68.f) * t;
                 auto orb = [&](float cx, float cy, float rad, float cr, float cg, float cb, float s) {
                     float dx = (nx - cx) * aspect, dy = ny - cy;
                     float e = expf(-(dx * dx + dy * dy) / (rad * rad)) * s;
                     r += cr * e; g += cg * e; b += cb * e;
                 };
-                orb(0.16f + 0.04f * sinf(phase * 0.4f), 0.24f, 0.48f,  72, 206, 238, 0.72f);
-                orb(0.84f - 0.04f * cosf(phase * 0.3f), 0.72f, 0.58f, 255, 166, 120, 0.76f);
-                orb(0.54f, 0.16f, 0.44f, 128, 174, 255, 0.56f);
-                orb(0.32f, 0.88f, 0.48f,  92, 224, 192, 0.52f);
-                orb(0.76f, 0.22f, 0.36f, 210, 146, 255, 0.38f);
-                // Soft flowing horizon ribbon to make lens refraction super obvious
-                float wave = 0.52f + 0.11f * sinf(nx * 5.2f + phase) + 0.04f * cosf(nx * 11.0f);
-                float rib = expf(-powf((ny - wave) * 14.0f, 2.0f)) * 0.34f;
-                r += 245.f * rib; g += 238.f * rib; b += 255.f * rib;
+                orb(0.14f + 0.03f * sinf(phase * 0.4f), 0.22f, 0.46f,  64, 198, 248, 0.80f);
+                orb(0.86f - 0.03f * cosf(phase * 0.3f), 0.26f, 0.48f, 198, 118, 255, 0.62f);
+                orb(0.78f, 0.78f, 0.54f, 255, 146, 112, 0.78f);
+                orb(0.28f, 0.86f, 0.46f,  68, 224, 196, 0.60f);
+                orb(0.50f, 0.46f, 0.42f,  96, 152, 255, 0.42f);
+                // Dual sweeping luminous ribbons make lens refraction clearly visible through every glass surface
+                float wave1 = 0.48f + 0.12f * sinf(nx * 5.0f + phase) + 0.04f * cosf(nx * 10.5f);
+                float rib1 = expf(-powf((ny - wave1) * 14.0f, 2.0f)) * 0.40f;
+                float wave2 = 0.64f - 0.09f * cosf(nx * 4.4f - phase * 0.8f);
+                float rib2 = expf(-powf((ny - wave2) * 18.0f, 2.0f)) * 0.26f;
+                r += 235.f * rib1 + 140.f * rib2;
+                g += 242.f * rib1 + 215.f * rib2;
+                b += 255.f * rib1 + 255.f * rib2;
+                // Subtle diagonal glass caustic lines
+                float diag = sinf((nx * 18.0f + ny * 9.0f) + phase) * 0.5f + 0.5f;
+                float sheen = powf(diag, 10.0f) * 14.0f;
+                r += sheen * 0.7f; g += sheen * 0.9f; b += sheen;
                 size_t idx = (static_cast<size_t>(y) * w + x) * 4;
                 buf[idx + 0] = static_cast<uint8_t>(std::clamp(b, 0.f, 255.f));
                 buf[idx + 1] = static_cast<uint8_t>(std::clamp(g, 0.f, 255.f));
@@ -294,7 +303,6 @@ struct ShellGfx {
         ctx->GenerateMips(srvDesktop);
     }
 
-    // Grab latest frame from DXGI Desktop Duplication (non-blocking, keeps last frame on idle)
     void CaptureDesktop() {
         if (!dup || !texDesktop) return;
         DXGI_OUTDUPL_FRAME_INFO fi{};
@@ -379,7 +387,6 @@ struct ShellGfx {
         return false;
     }
 
-    // Create a DirectComposition premultiplied-alpha glass surface bound to an HWND
     bool CreateSurface(GlassSurface& s, HWND hwnd, UINT w, UINT h) {
         s.hwnd = hwnd; s.w = std::max(w, 1u); s.h = std::max(h, 1u);
         DXGI_SWAP_CHAIN_DESC1 scd{};
@@ -427,6 +434,10 @@ struct ShellGfx {
     void BeginGlassPass(GlassSurface& s) {
         const float zero[4] = { 0, 0, 0, 0 };
         ctx->ClearRenderTargetView(s.rtv, zero);
+        BindGlassPipeline(s);
+    }
+
+    void BindGlassPipeline(GlassSurface& s) {
         D3D11_VIEWPORT vp{ 0, 0, static_cast<float>(s.w), static_cast<float>(s.h), 0, 1 };
         ctx->RSSetViewports(1, &vp);
         ctx->OMSetRenderTargets(1, &s.rtv, nullptr);
@@ -442,15 +453,20 @@ struct ShellGfx {
         ctx->PSSetSamplers(0, 1, &sampler);
     }
 
-    // Draw one liquid-glass panel inside surface `s`, sampling real desktop behind screen origin (ox, oy)
+    // Draw one liquid-glass panel inside surface `s`, sampling real desktop behind screen origin (ox, oy).
+    // `kitStrength` (uK.z) controls how strongly the kit layer fill/inner highlights apply (0.35..0.55 = lush translucent liquid glass).
     void DrawGlassRect(GlassSurface& s, float x, float y, float w, float h, float radius,
                        float ox, float oy, float dpr, const GlassPreset& p,
                        float opacity = 1.0f, float overrideTint = -1.0f, float overrideBlur = -1.0f,
-                       float pressGlow = 0.0f, float px = 0.0f, float py = 0.0f, float fx = 8.0f) {
+                       float pressGlow = 0.0f, float px = 0.0f, float py = 0.0f,
+                       float fx = 8.0f, float kitStrength = 1.0f,
+                       float shadowOpacity = 0.28f, float shadowOffY = 5.0f,
+                       float shape = 0.0f, float tailX = 0.0f, float tailH = 0.0f, float tailDir = 1.0f,
+                       const float* overrideColor = nullptr) {
         float m = 24.0f * dpr;
         float l = std::fmax(0.0f, x - m), t = std::fmax(0.0f, y - m);
         float r = std::fmin(static_cast<float>(s.w), x + w + m);
-        float b = std::fmin(static_cast<float>(s.h), y + h + m);
+        float b = std::fmin(static_cast<float>(s.h), y + h + m + tailH * dpr);
         if (r <= l || b <= t) return;
 
         GlassCB g{};
@@ -462,13 +478,22 @@ struct ShellGfx {
         g.uC[2] = dpr;                       g.uC[3] = 0.0f;
         g.uD[0] = p.refraction; g.uD[1] = p.edge; g.uD[2] = p.chroma;
         g.uD[3] = overrideTint >= 0.0f ? overrideTint : p.tintStrength;
-        g.uE[0] = 0.015f; g.uE[1] = radius; g.uE[2] = 0.28f; g.uE[3] = 12.0f;
-        g.uF[0] = p.tint[0]; g.uF[1] = p.tint[1]; g.uF[2] = p.tint[2]; g.uF[3] = opacity;
+        g.uE[0] = 0.014f; g.uE[1] = radius; g.uE[2] = shadowOpacity; g.uE[3] = 12.0f;
+        if (overrideColor) {
+            g.uF[0] = overrideColor[0]; g.uF[1] = overrideColor[1]; g.uF[2] = overrideColor[2];
+        } else {
+            g.uF[0] = p.tint[0]; g.uF[1] = p.tint[1]; g.uF[2] = p.tint[2];
+        }
+        g.uF[3] = opacity;
         g.uG[0] = l; g.uG[1] = t; g.uG[2] = r; g.uG[3] = b;
-        g.uH[0] = 0.0f; g.uH[1] = 4.0f; g.uH[2] = m; g.uH[3] = 1.0f;
-        g.uI[0] = 0.0f; g.uI[1] = 1.0f; g.uI[2] = overrideBlur >= 0.0f ? overrideBlur : p.blur; g.uI[3] = 0.0f;
-        g.uJ[0] = pressGlow; g.uJ[1] = px; g.uJ[2] = py; g.uJ[3] = std::fmax(w, 60.0f);
-        g.uK[0] = fx; g.uK[1] = 1.0f; g.uK[2] = 1.0f; g.uK[3] = 0.0f;
+        g.uH[0] = 0.0f; g.uH[1] = shadowOffY; g.uH[2] = m; g.uH[3] = 1.0f;
+        g.uI[0] = shape; g.uI[1] = 1.0f; g.uI[2] = overrideBlur >= 0.0f ? overrideBlur : p.blur; g.uI[3] = 0.0f;
+        if (shape > 2.5f) {
+            g.uJ[0] = tailX; g.uJ[1] = tailH; g.uJ[2] = tailDir; g.uJ[3] = 0.0f;
+        } else {
+            g.uJ[0] = pressGlow; g.uJ[1] = px; g.uJ[2] = py; g.uJ[3] = std::fmax(w, 60.0f);
+        }
+        g.uK[0] = fx; g.uK[1] = 1.0f; g.uK[2] = kitStrength; g.uK[3] = 0.0f;
 
         D3D11_MAPPED_SUBRESOURCE ms{};
         if (SUCCEEDED(ctx->Map(cbParams, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) {
@@ -485,8 +510,20 @@ struct ShellGfx {
         ctx->PSSetShaderResources(0, 2, nulls);
     }
 
+    float MeasureTextWidth(const std::wstring& text, IDWriteTextFormat* fmt, float maxW = 600.0f) const {
+        if (!dwrite || !fmt || text.empty()) return 0.0f;
+        IDWriteTextLayout* layout = nullptr;
+        float w = 0.0f;
+        if (SUCCEEDED(dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt, maxW, 64.0f, &layout))) {
+            DWRITE_TEXT_METRICS tm{};
+            if (SUCCEEDED(layout->GetMetrics(&tm))) w = tm.widthIncludingTrailingWhitespace;
+            layout->Release();
+        }
+        return w;
+    }
+
     ID2D1Bitmap* IconToD2DBitmap(ID2D1DeviceContext* dc, HICON hIcon, UINT size = 64) {
-        if (!wic || !hIcon) return nullptr;
+        if (!wic || !dc || !hIcon) return nullptr;
         IWICBitmap* wb = nullptr;
         if (FAILED(wic->CreateBitmapFromHICON(hIcon, &wb))) return nullptr;
         IWICBitmapScaler* scaler = nullptr;
@@ -503,7 +540,8 @@ struct ShellGfx {
     }
 
     void Cleanup() {
-        SafeRel(fIcon); SafeRel(fSearch); SafeRel(fSmall); SafeRel(fBody);
+        SafeRel(fIconLg); SafeRel(fIconSm); SafeRel(fIcon); SafeRel(fTemp);
+        SafeRel(fSearch); SafeRel(fMicro); SafeRel(fSmall); SafeRel(fBody);
         SafeRel(fTitle); SafeRel(fDate); SafeRel(fClock); SafeRel(fMenuBold); SafeRel(fMenu);
         SafeRel(srvSdf); SafeRel(texSdf);
         SafeRel(srvDesktop); SafeRel(texDesktop);

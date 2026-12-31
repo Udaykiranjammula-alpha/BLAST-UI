@@ -1,5 +1,35 @@
 # Changelog — BLAST UI by Udaykiran Jammula
 
+## 4.0.0 — 2026-12-31
+
+### Added
+- **Quick Panel Overhaul (Separate Liquid-Glass Drop Tiles)**
+  - Replaced flat rounded rectangles inside one dark box with **6 separate translucent liquid-glass drop tiles** rendered individually through `shader/glass.hlsl` (`uK.x = 7.0`/`6.0`) with top specular gradients, hover lift glow, and distinct circular MDL2 icon orbs
+  - Added **Wi-Fi** status tile (`InternetGetConnectedState`), **Dark Mode**, **Quiet Mode**, **Taskbar**, **Widgets**, and **Glass Style** tiles
+  - Added **Now Playing** mini glass card detecting Spotify / YouTube / VLC / Media Player titles with working **Prev / Play-Pause / Next** media keys (`SendInput`)
+  - Added **Brightness** slider (DDC/CI hardware control via `dxva2.lib` with graceful software fallback readout) alongside the Core Audio **Sound** slider & clickable mute button
+  - Added smooth **liquid-spring** open/close animation (`SpringFloat`)
+- **4 Individual Draggable & Snapping Desktop Widgets**
+  - Split Clock, System Status, **live leap-year-accurate Calendar** (no longer preview-only!), and optional async **Weather** widget (`wttr.in` over WinHTTP with honest offline fallback) into separate glass windows
+  - Added **individual dragging** with **magnetic edge & sibling snapping** (`SnapWidgetPos`) and smooth spring settling on release
+- **Glass Dock with Live Running Windows**
+  - Added live enumeration of visible top-level Windows windows (`EnumerateRunningWindows`, skipping cloaked UWP & tool windows) separated by a glass divider pill
+  - Real icon extraction (`WM_GETICON` / `GCLP_HICON` / `SHGetFileInfoW`), click-to-focus/restore/minimize, active indicator dots & elongated blue focus pill, dynamic dock width resizing
+  - Upgraded hover tooltips to authentic `shader/glass.hlsl` speech-bubble liquid glass (`uI.x = 3.0`, `uK.x = 9.0`/`9.3`) with DirectWrite-measured widths
+- **Interactive Top Menu Bar**
+  - Added animated **hover pill highlights**, real Win32 **dropdown menus** (`BLAST UI`, `Widgets`, `Help`), clickable status icons, mouse-wheel volume control on the menu bar, Quiet Mode indicator, and clean Dark/Light glass palette adaptation
+- **Quick Search (`Alt+Space`) Upgrade**
+  - Added **visible blinking text caret** positioned accurately via DirectWrite `MeasureTextWidth`
+  - Added clickable **`All` / `Apps` / `Actions` filter pills** (`Tab` to cycle), clickable hover result rows, real extracted `.exe` icons & color-coded MDL2 badges, keyboard hint footer, smart app suggestions below math results, and smooth liquid-spring open/close animation
+- **Expanded `--self-test` Suite**
+  - Verifies math evaluator edge cases (`2^10`, reject bare `42`, reject `10/0`), leap-year calendar math, spring physics convergence, widget magnetic snapping, search filtering, AND D3D11/D2D offscreen composite rendering
+
+### Fixed
+- **Critical `shader/glass.hlsl` multi-window refraction bug**: changed `uvBase = px * invSize` to `uvBase = (uB.zw + px) * invSize` (matching `ThumbGlass()`) so every floating overlay window refracts the **actual** desktop behind it instead of the top-left corner
+- **Critical fullscreen auto-hide bug**: updated `IsFullscreenAppActive()` to use `IsZoomed()` + `DWMWA_EXTENDED_FRAME_BOUNDS` so normal maximized apps (Chrome, Edge, VS Code, Electron) no longer trigger fullscreen auto-hide and keep the desktop shell visible
+- Tuned outer container `kitStrength` (`uK.z`) so Quick Panel, Quick Search, Menu Bar, and Widgets render as genuinely translucent frosted liquid glass instead of opaque gray rectangles
+- Fixed Quick Panel bottom action pill padding (`qph = 468`, `panH = 504`) and Quick Search contrast over bright wallpaper ribbons
+
 ## 3.0.0 — 2026-12-30
 
 ### Added

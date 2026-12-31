@@ -4,17 +4,17 @@
 
 # BLAST UI by Udaykiran Jammula
 
-**A native Windows 10 &amp; 11 Liquid Glass desktop shell, built 100% from scratch in C++ / Direct3D 11 / Direct2D / DirectComposition.**
+**A native Windows 10 &amp; 11 Liquid Glass desktop shell, built 100% from scratch in MIT C++ / Direct3D 11 / Direct2D / DirectComposition.**
 
-[![Release v3.0.0](https://img.shields.io/badge/release-v3.0.0-0a6cf5?style=flat-square)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v3.0.0)
+[![Release v4.0.0](https://img.shields.io/badge/release-v4.0.0-0a6cf5?style=flat-square)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v4.0.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0f3a5c?style=flat-square)](https://blast-ui.vercel.app)
 
-### [⬇ Download Installer (2.25 MB)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v3.0.0/BLAST-UI-Setup.exe) &nbsp;·&nbsp; [Portable ZIP (179 KB)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v3.0.0/BLAST-UI-Portable-v3.0.0.zip) &nbsp;·&nbsp; [Live Website &amp; Playground](https://blast-ui.vercel.app)
+### [⬇ Download Installer (2.28 MB)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v4.0.0/BLAST-UI-Setup.exe) &nbsp;·&nbsp; [Portable ZIP](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v4.0.0/BLAST-UI-Portable-v4.0.0.zip) &nbsp;·&nbsp; [Live Website &amp; Playground](https://blast-ui.vercel.app)
 
 <br>
 
-<img src="docs/blast-ui-shell-preview.png" alt="BLAST UI v3.0 native Liquid Glass desktop shell: top menu bar, clock, system status & calendar widgets, Quick Search, Quick Panel, and floating glass dock" width="100%">
+<img src="docs/blast-ui-shell-preview.png" alt="BLAST UI v4.0 native Liquid Glass desktop shell: top menu bar with hover pills, 4 draggable desktop widgets (Clock, System Status, Calendar, Weather), Quick Search with caret &amp; filter pills, Quick Panel with separate liquid-glass drop tiles, and floating glass dock with live running window" width="100%">
 
 <sub>Real output rendered directly by <code>BLAST UI.exe --preview-shot</code> using Direct3D 11, Direct2D, DirectWrite, and <code>shader/glass.hlsl</code>.</sub>
 
@@ -22,28 +22,31 @@
 
 <br>
 
-## What BLAST UI v3.0 Includes
+## What BLAST UI v4.0 Includes
 
 | Component | Details |
 |---|---|
-| **Top Liquid-Glass Menu Bar** | Active window title, clickable `Search`, `Panel`, `Widgets`, `Help`, Wi-Fi/Volume/Search icons, Battery %, live Date & Clock |
-| **Floating Bottom Glass Dock** | Real Windows app icons (`Explorer`, `Edge`, `Terminal`, `Notepad`, `Recycle Bin`) + custom glass badges (`Settings`, `Search`, `Quick Panel`), macOS-style magnification curve, launch bounce, hover tooltip pills, active dots, right-click menu |
-| **Desktop Glass Widgets** | Draggable **Clock**, **System Status** (live CPU & RAM %), and **Calendar** widgets |
-| **Quick Panel (Control Center)** | Real Windows **Dark Mode** toggle, safe **Hide Taskbar** toggle (with watchdog!), **Widgets** toggle, **Glass Style** selector (`Clear` / `Liquid` / `Frosted` / `Prism`), real **Core Audio Volume Slider**, and `Settings` / `Task Mgr` / `Quit` |
-| **Quick Search (`Alt+Space`)** | Centered Spotlight glass bar with instant math evaluator (`15% of 80 = 12`, `sqrt(144) = 12`) and live Start Menu `.lnk` + action launcher |
+| **True Liquid-Glass Shader Pipeline** | Fixed `uB.zw` desktop sampling offset in `shader/glass.hlsl` so every floating shell window refracts the **actual** pixels behind it, with tuned translucency and specular bevels across Dark &amp; Light modes |
+| **Top Liquid-Glass Menu Bar** | Active window title, animated hover pill highlights, real dropdown menus (`BLAST UI`, `Widgets`, `Help`), clickable Search / Volume (mute + mouse wheel) / Wi-Fi / Quiet Mode icons, Battery %, live Date &amp; Clock |
+| **Floating Bottom Glass Dock** | 8 pinned apps + vertical divider + **live currently-running Windows windows** with extracted real icons &amp; click-to-focus/restore/minimize, macOS-style magnification, launch bounce, active pill dots, and `glass.hlsl` speech-bubble hover tooltips |
+| **4 Individual Desktop Widgets** | Independently draggable &amp; magnetically snapping **Clock**, **System Status** (CPU, RAM &amp; Battery %), live leap-year-accurate **Calendar**, and optional async **Weather** widget (`wttr.in`, honest offline fallback) |
+| **Quick Panel (Control Center)** | Smooth liquid-spring open/close, **6 separate translucent liquid-glass drop tiles** (`Wi-Fi`, `Dark Mode`, `Quiet Mode`, `Taskbar`, `Widgets`, `Glass Style`), **Now Playing** media controls (`Prev / Play / Next`), **Brightness** slider (DDC/CI with fallback), **Sound** slider (Core Audio COM + mute), and hover highlights |
+| **Quick Search (`Alt+Space`)** | Smooth liquid-spring Spotlight bar with **visible blinking caret** (DirectWrite-measured), **`All` / `Apps` / `Actions` filter pills** (`Tab` or click), **clickable hover rows**, real app icons &amp; color-coded badges, instant math (`15% of 80 = 12`), and Start Menu `.lnk` launcher |
 | **Taskbar Safety Watchdog** | Spawns `--watchdog <pid>` so Windows `Shell_TrayWnd` is automatically restored even if the shell crashes |
-| **Fullscreen Game Auto-Hide** | Automatically hides Menu Bar, Dock, and Widgets when a fullscreen game or app is active |
-| **Live HLSL Hot-Reload** | Edit & save `glass.hlsl` next to `BLAST UI.exe` for live GPU shader updates |
-| **Live Capture** | DXGI Desktop Duplication with `WDA_EXCLUDEFROMCAPTURE` (graceful ambient fallback when unavailable) |
+| **Smart Fullscreen Auto-Hide** | Uses `IsZoomed` + `DWMWA_EXTENDED_FRAME_BOUNDS` so normal maximized apps keep the shell visible while true fullscreen games/F11 videos auto-hide it |
+| **Live HLSL Hot-Reload** | Edit &amp; save `glass.hlsl` next to `BLAST UI.exe` for live GPU shader updates |
 
 ## Shortcuts
 
-| Keys | Action |
+| Keys / Input | Action |
 |---|---|
-| `Alt` `Space` | Open / close Quick Search & Calculator |
+| `Alt` `Space` | Open / close Quick Search &amp; Calculator |
+| `Tab` (in Search) | Cycle filter pills (`All` / `Apps` / `Actions`) |
 | `Ctrl` `Alt` `T` | Toggle Windows taskbar visibility (auto-restored on exit/crash) |
-| `Ctrl` `Alt` `Shift` `Q` | Quit BLAST UI & restore Windows taskbar |
-| `Right-click` dock / menu bar / widgets | Quick menu for styles, toggles, reload, About & Quit |
+| `Ctrl` `Alt` `Shift` `Q` | Quit BLAST UI &amp; restore Windows taskbar |
+| Drag any Widget | Move independently with magnetic edge &amp; sibling snapping |
+| Scroll Menu Bar Volume | Adjust Windows master volume |
+| Right-click Shell | Context menu for styles, widgets, toggles, reload, About &amp; Quit |
 
 ## Build From Source (1 Command)
 
@@ -54,10 +57,10 @@ BLAST-UI-BUILD.bat
 ```
 
 Outputs:
-- `build\glass_vs.cso` (`vs_5_0`) & `build\glass_ps.cso` (`ps_5_0`)
+- `build\glass_vs.cso` (`vs_5_0`, `668` B) &amp; `build\glass_ps.cso` (`ps_5_0`, `99,056` B)
 - `build\BLAST-UI.res` (7-layer `16`–`256` px 32-bpp icon + `VERSIONINFO`)
-- `build\BLAST UI.exe` (`245,760` B, MIT Liquid Glass Desktop Shell)
-- `build\BLAST-UI-Setup.exe` (`2,363,747` B, Inno Setup 6 per-user installer)
+- `build\BLAST UI.exe` (`334,848` B, MIT Liquid Glass Desktop Shell v4.0.0)
+- `build\BLAST-UI-Setup.exe` (`2,394,421` B, Inno Setup 6 per-user installer)
 
 Run automated checks:
 ```bat
@@ -65,13 +68,10 @@ Run automated checks:
 "build\BLAST UI.exe" --preview-shot preview.bmp
 ```
 
-## Verified Checksums (`v3.0.0`)
+## Verified Checksum (`v4.0.0`)
 
-| Asset | Size | SHA-256 |
-|---|---|---|
-| `BLAST-UI-Setup.exe` | `2,363,747` B | `2ca2c8be161873e556a97f6537405fa21020637a24fb16ca4c8c324a2f9e77d6` |
-| `BLAST-UI-Portable-v3.0.0.zip` | `183,783` B | `01692d7b43338db669ea7807c4bd28970ce655bc7e9c40becda50a482dae1851` |
-| `BLAST-UI-by-Udaykiran-Jammula-v3.0.0-MIT-Package.zip` | `3,020,290` B | `2145f3894c46151786f574445f7401b218f5ec7ef115bfad32961da908efaa06` |
+- **`BLAST-UI-Setup.exe`** (`2,394,421` B): `636ecb728066fdcf54ccc7e475ec075e0423ae439f979ff472b05572057d3e7d`
+- Checksums for all release assets (`BLAST-UI-Setup.exe`, `BLAST-UI-Portable-v4.0.0.zip`, and `BLAST-UI-by-Udaykiran-Jammula-v4.0.0-MIT-Package.zip`) are published in `SHA256SUMS.txt` on the [v4.0.0 GitHub Release](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v4.0.0).
 
 ## Licensing & Attribution
 

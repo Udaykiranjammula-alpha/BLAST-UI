@@ -320,7 +320,7 @@ float4 PSMain(VSOut i) : SV_Target
 
         // Pixel offset (device px) -> uv offset in the capture texture
         float2 invSize  = 1.0 / uC.xy;
-        float2 uvBase   = px * invSize;
+        float2 uvBase   = (uB.zw + px) * invSize;
         float2 uvOffset = normal2D * dpr * invSize;
 
         float2 lo = 0.5 * invSize;

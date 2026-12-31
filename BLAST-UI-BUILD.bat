@@ -67,7 +67,7 @@ if not defined VCVARS (
 echo [INFO] Building BLAST UI.exe (MSVC C++17 / Direct3D 11)...
 call "%VCVARS%" >nul 2>&1
 if errorlevel 1 exit /b 1
-cl.exe /nologo /O2 /EHsc /std:c++17 /W3 /MD /DUNICODE /D_UNICODE "%ROOT%src\main.cpp" /Fo"%OUTDIR%\main.obj" /Fe"%OUTDIR%\BLAST UI.exe" /link /SUBSYSTEM:WINDOWS "%OUTDIR%\BLAST-UI.res" d3d11.lib dxgi.lib d2d1.lib dwrite.lib dcomp.lib d3dcompiler.lib dwmapi.lib comctl32.lib ole32.lib uuid.lib windowscodecs.lib user32.lib gdi32.lib shell32.lib advapi32.lib
+cl.exe /nologo /O2 /EHsc /std:c++17 /W3 /MD /DUNICODE /D_UNICODE "%ROOT%src\main.cpp" /Fo"%OUTDIR%\main.obj" /Fe"%OUTDIR%\BLAST UI.exe" /link /SUBSYSTEM:WINDOWS "%OUTDIR%\BLAST-UI.res" d3d11.lib dxgi.lib d2d1.lib dwrite.lib dcomp.lib d3dcompiler.lib dwmapi.lib comctl32.lib ole32.lib uuid.lib windowscodecs.lib wininet.lib winhttp.lib dxva2.lib user32.lib gdi32.lib shell32.lib advapi32.lib
 if errorlevel 1 exit /b 1
 
 rem 4. Optional: regenerate docs/glass.js only when explicitly requested with --regen-web-shader
