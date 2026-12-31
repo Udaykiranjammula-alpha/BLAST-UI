@@ -381,14 +381,14 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
         </a>
       </div>
       <div class="hash-box" aria-label="SHA-256 checksum">
-        <code id="sha-val">636ecb728066fdcf54ccc7e475ec075e0423ae439f979ff472b05572057d3e7d</code>
+        <code id="sha-val">3d131cb9cca3e74426503f1940bf6f37eb9f64fdc4be43dd321d685e9a517fd3</code>
         <button type="button" class="mini-btn" id="copy-sha">Copy SHA-256</button>
         <button type="button" class="mini-btn" id="copy-ps">Copy Verify Cmd</button>
       </div>
       <ol>
         <li>Open <code>BLAST-UI-Setup.exe</code> and follow the Inno Setup wizard (no administrator rights needed).</li>
         <li>If Windows SmartScreen warns, click <strong>More info</strong> &rarr; <strong>Run anyway</strong> (unsigned community build).</li>
-        <li>Launch <strong>BLAST UI</strong> from your Desktop or Start Menu. Press <kbd>Tab</kbd> for live sliders or <kbd>1</kbd>–<kbd>4</kbd> for presets.</li>
+        <li>Launch <strong>BLAST UI</strong> from your Desktop or Start Menu. Press <kbd>Alt</kbd>+<kbd>Space</kbd> for Quick Search, or click <strong>Panel</strong> in the Menu Bar for controls &amp; glass styles.</li>
       </ol>
     </div>
 
@@ -397,7 +397,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
       <ul>
         <li>Requires Visual Studio Build Tools (C++), Windows 10/11 SDK, and Inno Setup 6.</li>
         <li>Run <code>BLAST-UI-BUILD.bat</code> to compile DXBC shaders, Windows resources, <code>BLAST UI.exe</code>, and <code>BLAST-UI-Setup.exe</code>.</li>
-        <li>Run <code>&quot;build\BLAST UI.exe&quot; --self-test</code> to test all 4 presets &amp; 3 GPU backdrops automatically.</li>
+        <li>Run <code>&quot;build\BLAST UI.exe&quot; --self-test</code> to verify math, calendar, springs, snapping, search filters &amp; GPU rendering.</li>
         <li>Pass <code>--regen-web-shader</code> to run <code>tools\build_web.py</code> via <code>glslangValidator</code> + <code>spirv-cross</code>.</li>
       </ul>
       <div style="display:flex;flex-wrap:wrap;gap:10px">
@@ -427,7 +427,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
     </details>
     <details class="qa">
       <summary><span>How do I live-edit and hot-reload <code>glass.hlsl</code>?</span></summary>
-      <p>Open the installation folder (where <code>BLAST UI.exe</code> and <code>glass.hlsl</code> live), edit <code>glass.hlsl</code> in any editor, and save. BLAST UI automatically detects file changes every 500 ms (or press <code>R</code>) and recompiles on the GPU—safely keeping the previous working shader if a syntax error occurs.</p>
+      <p>Open the installation folder (where <code>BLAST UI.exe</code> and <code>glass.hlsl</code> live), edit <code>glass.hlsl</code> in any editor, and save. BLAST UI automatically detects file changes every 500 ms (or trigger <strong>Reload glass.hlsl</strong> from the Menu Bar, right-click menu, or Quick Search) and recompiles on the GPU—safely keeping the previous working shader if a syntax error occurs.</p>
     </details>
     <details class="qa">
       <summary>How does BLAST UI relate to BubuOS?</summary>
@@ -680,7 +680,7 @@ $('#feat').innerHTML = [
   ['Quick Search Spotlight', 'Alt+Space', 'Blinking DirectWrite caret, All / Apps / Actions filter pills (Tab), clickable hover rows, real app icons, and instant math (15% of 80 = 12).'],
   ['Liquid Spring Animations', '', 'Damped spring physics power Quick Panel, Quick Search, widget snap settling, dock magnification & bounce, and hover pills.'],
   ['Smart Fullscreen & Watchdog', '', 'Auto-hides only on true fullscreen apps (keeps maximized windows visible) and restores Shell_TrayWnd via watchdog on exit/crash.'],
-  ['Live HLSL Hot-Reload', 'R', 'Fixed uB.zw multi-window refraction in glass.hlsl; detects saves live with safe fallback and passes automated --self-test.']
+  ['Live HLSL Hot-Reload', '', 'Fixed uB.zw multi-window refraction in glass.hlsl; detects saves live with safe fallback and passes automated --self-test.']
 ].map(([a,k,t])=>`<li><div class="feat-head"><h3>${a}</h3>${k?`<kbd>${k}</kbd>`:''}</div><p>${t}</p></li>`).join('');
 
 const title = $('.hero h1'), fit = () => D.letters(title); D.onsize = fit; fit();

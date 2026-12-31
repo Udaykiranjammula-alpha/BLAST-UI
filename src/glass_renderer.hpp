@@ -107,6 +107,7 @@ struct ShellGfx {
     ID3D11ShaderResourceView* srvSdf = nullptr;
     UINT deskW = 1920, deskH = 1080;
     bool usingLiveCapture = false;
+    DWORD lastDupRetryTick = 0;
 
     // Shared DirectWrite fonts
     IDWriteTextFormat *fMenu = nullptr, *fMenuBold = nullptr, *fClock = nullptr,
@@ -303,8 +304,38 @@ struct ShellGfx {
         ctx->GenerateMips(srvDesktop);
     }
 
+    void TryInitDuplication() {
+        if (dup || !dev) return;
+        IDXGIDevice* dxgiDev = nullptr;
+        if (FAILED(dev->QueryInterface(IID_PPV_ARGS(&dxgiDev)))) return;
+        IDXGIAdapter* ad = nullptr;
+        if (SUCCEEDED(dxgiDev->GetAdapter(&ad))) {
+            IDXGIOutput* out = nullptr;
+            if (SUCCEEDED(ad->EnumOutputs(0, &out))) {
+                IDXGIOutput1* out1 = nullptr;
+                if (SUCCEEDED(out->QueryInterface(IID_PPV_ARGS(&out1)))) {
+                    if (SUCCEEDED(out1->DuplicateOutput(dev, &dup))) {
+                        usingLiveCapture = true;
+                    }
+                    out1->Release();
+                }
+                out->Release();
+            }
+            ad->Release();
+        }
+        dxgiDev->Release();
+    }
+
     void CaptureDesktop() {
-        if (!dup || !texDesktop) return;
+        if (!texDesktop) return;
+        if (!dup) {
+            DWORD now = GetTickCount();
+            if (now - lastDupRetryTick > 3000) {
+                lastDupRetryTick = now;
+                TryInitDuplication();
+            }
+            if (!dup) return;
+        }
         DXGI_OUTDUPL_FRAME_INFO fi{};
         IDXGIResource* res = nullptr;
         HRESULT hr = dup->AcquireNextFrame(0, &fi, &res);
@@ -312,6 +343,7 @@ struct ShellGfx {
         if (hr == DXGI_ERROR_ACCESS_LOST || FAILED(hr)) {
             SafeRel(dup);
             usingLiveCapture = false;
+            lastDupRetryTick = GetTickCount();
             return;
         }
         ID3D11Texture2D* frame = nullptr;
@@ -486,7 +518,8 @@ struct ShellGfx {
         }
         g.uF[3] = opacity;
         g.uG[0] = l; g.uG[1] = t; g.uG[2] = r; g.uG[3] = b;
-        g.uH[0] = 0.0f; g.uH[1] = shadowOffY; g.uH[2] = m; g.uH[3] = 1.0f;
+        // uH.z is multiplied by dpr inside glass.hlsl, so pass logical px (not m).
+        g.uH[0] = 0.0f; g.uH[1] = shadowOffY; g.uH[2] = 24.0f; g.uH[3] = 1.0f;
         g.uI[0] = shape; g.uI[1] = 1.0f; g.uI[2] = overrideBlur >= 0.0f ? overrideBlur : p.blur; g.uI[3] = 0.0f;
         if (shape > 2.5f) {
             g.uJ[0] = tailX; g.uJ[1] = tailH; g.uJ[2] = tailDir; g.uJ[3] = 0.0f;

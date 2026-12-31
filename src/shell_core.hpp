@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -349,20 +350,26 @@ struct BrightnessControl {
 };
 
 // ---------- Optional Non-Blocking Weather Widget State ----------
+// Uses a shared state block so a detached WinHTTP request can never touch a destroyed mutex on exit.
 struct WeatherState {
-    std::mutex mtx;
-    std::wstring tempText = L"--\u00B0";
-    std::wstring condText = L"Offline";
-    std::wstring glyph    = L"\uE753"; // Cloud icon
-    bool ok = false;
-    std::atomic<bool> fetching{ false };
+    struct Shared {
+        std::mutex mtx;
+        std::wstring tempText = L"--\u00B0";
+        std::wstring condText = L"Offline";
+        std::wstring glyph    = L"\uE753"; // Cloud icon
+        bool ok = false;
+        std::atomic<bool> fetching{ false };
+    };
+    std::shared_ptr<Shared> shared = std::make_shared<Shared>();
     DWORD lastAttemptTick = 0;
 
     void TriggerRefresh() {
-        if (fetching.exchange(true)) return;
+        if (!shared || shared->fetching.exchange(true)) return;
         lastAttemptTick = GetTickCount();
+        auto* holder = new std::shared_ptr<Shared>(shared);
         HANDLE th = CreateThread(nullptr, 0, [](LPVOID param) -> DWORD {
-            auto* self = static_cast<WeatherState*>(param);
+            std::unique_ptr<std::shared_ptr<Shared>> ptr(static_cast<std::shared_ptr<Shared>*>(param));
+            auto st = *ptr;
             std::string body;
             HINTERNET hSess = WinHttpOpen(L"BLAST-UI/4.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -394,7 +401,7 @@ struct WeatherState {
                 WinHttpCloseHandle(hSess);
             }
             {
-                std::lock_guard<std::mutex> lk(self->mtx);
+                std::lock_guard<std::mutex> lk(st->mtx);
                 auto bar = body.find('|');
                 if (bar != std::string::npos && bar > 0 && body.size() > bar + 1) {
                     std::string t = body.substr(0, bar);
@@ -408,36 +415,36 @@ struct WeatherState {
                             if (n > 0) MultiByteToWideChar(CP_UTF8, 0, in.c_str(), static_cast<int>(in.size()), out.data(), n);
                             return out;
                         };
-                        self->tempText = toW(t);
-                        self->condText = toW(c);
-                        std::wstring low = ToLower(self->condText);
-                        if (low.find(L"rain") != std::wstring::npos || low.find(L"drizzle") != std::wstring::npos) self->glyph = L"\uE9C4";
-                        else if (low.find(L"sun") != std::wstring::npos || low.find(L"clear") != std::wstring::npos) self->glyph = L"\uE706";
-                        else if (low.find(L"snow") != std::wstring::npos) self->glyph = L"\uE9C8";
-                        else if (low.find(L"storm") != std::wstring::npos || low.find(L"thunder") != std::wstring::npos) self->glyph = L"\uE9C6";
-                        else self->glyph = L"\uE753";
-                        self->ok = true;
+                        st->tempText = toW(t);
+                        st->condText = toW(c);
+                        std::wstring low = ToLower(st->condText);
+                        if (low.find(L"rain") != std::wstring::npos || low.find(L"drizzle") != std::wstring::npos) st->glyph = L"\uE9C4";
+                        else if (low.find(L"sun") != std::wstring::npos || low.find(L"clear") != std::wstring::npos) st->glyph = L"\uE706";
+                        else if (low.find(L"snow") != std::wstring::npos) st->glyph = L"\uE9C8";
+                        else if (low.find(L"storm") != std::wstring::npos || low.find(L"thunder") != std::wstring::npos) st->glyph = L"\uE9C6";
+                        else st->glyph = L"\uE753";
+                        st->ok = true;
                     }
                 } else {
-                    self->ok = false;
-                    self->tempText = L"--\u00B0";
-                    self->condText = L"Offline";
-                    self->glyph = L"\uE753";
+                    st->ok = false;
+                    st->tempText = L"--\u00B0";
+                    st->condText = L"Offline";
+                    st->glyph = L"\uE753";
                 }
             }
-            self->fetching.store(false);
+            st->fetching.store(false);
             return 0;
-        }, this, 0, nullptr);
+        }, holder, 0, nullptr);
         if (th) CloseHandle(th);
-        else fetching.store(false);
+        else { delete holder; shared->fetching.store(false); }
     }
 
     void Snapshot(std::wstring& outTemp, std::wstring& outCond, std::wstring& outGlyph, bool& outOk) {
-        std::lock_guard<std::mutex> lk(mtx);
-        outTemp = tempText;
-        outCond = condText;
-        outGlyph = glyph;
-        outOk = ok;
+        std::lock_guard<std::mutex> lk(shared->mtx);
+        outTemp = shared->tempText;
+        outCond = shared->condText;
+        outGlyph = shared->glyph;
+        outOk = shared->ok;
     }
 };
 

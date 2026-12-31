@@ -106,17 +106,17 @@ inline ThemePalette MakeTheme(bool dark) {
     }
     return {
         D2D1::ColorF(0.06f, 0.09f, 0.15f, 0.96f),
-        D2D1::ColorF(0.14f, 0.20f, 0.30f, 0.84f),
-        D2D1::ColorF(0.22f, 0.30f, 0.42f, 0.68f),
-        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.62f),
-        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.86f),
-        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.10f),
+        D2D1::ColorF(0.14f, 0.20f, 0.30f, 0.86f),
+        D2D1::ColorF(0.20f, 0.28f, 0.40f, 0.72f),
+        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.68f),
+        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.88f),
+        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.11f),
         D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.16f),
-        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.16f),
+        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.18f),
         D2D1::ColorF(0.04f, 0.42f, 0.96f, 0.95f),
         D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.58f),
         1.3f, 4.0f, 4.0f, 6.0f, 9.3f,
-        0.46f, 0.52f, 0.50f
+        0.34f, 0.48f, 0.38f
     };
 }
 
@@ -375,8 +375,8 @@ struct ShellApp {
         wCal.x     = static_cast<float>(x0); wCal.y     = static_cast<float>(wStatus.y + wStatus.h + S(12));
         wWeather.x = static_cast<float>(x0); wWeather.y = static_cast<float>(wCal.y + wCal.h + S(12));
 
-        // Hide weather cleanly if screen is very short (e.g. 720p laptop) unless manually toggled
-        if (!resetPositions && wWeather.y + wWeather.h > monY + monH - S(96)) {
+        // Keep weather clear of the bottom dock on shorter screens (e.g. 720p) both on startup & reset.
+        if (wWeather.y + wWeather.h > monY + monH - S(96)) {
             wWeather.x = static_cast<float>(x0 + wClock.w + S(12));
             wWeather.y = static_cast<float>(y0);
         }
@@ -690,6 +690,19 @@ struct ShellApp {
 
     void DrawDockIconOrBadge(ID2D1DeviceContext* dc, const DockItem& it, float ix, float iy, float sz) {
         if (it.bmp) {
+            if (it.isRunningEntry && gfx.d2dFactory) {
+                float pad = sz * 0.06f, bs = sz * 0.88f, r = sz * 0.22f;
+                ID2D1RoundedRectangleGeometry* clip = nullptr;
+                if (SUCCEEDED(gfx.d2dFactory->CreateRoundedRectangleGeometry(
+                        D2D1::RoundedRect(D2D1::RectF(ix + pad, iy + pad, ix + pad + bs, iy + pad + bs), r, r), &clip))) {
+                    dc->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), clip), nullptr);
+                    dc->DrawBitmap(it.bmp, D2D1::RectF(ix + pad, iy + pad, ix + pad + bs, iy + pad + bs));
+                    dc->PopLayer();
+                    clip->Release();
+                    StrokeRound(dc, ix + pad, iy + pad, bs, bs, r, D2D1::ColorF(1, 1, 1, 0.28f), 1.0f);
+                    return;
+                }
+            }
             dc->DrawBitmap(it.bmp, D2D1::RectF(ix, iy, ix + sz, iy + sz));
             return;
         }
@@ -943,6 +956,12 @@ struct ShellApp {
         bar(L"RAM", stats.ramPct, y + 60 * dpr, D2D1::ColorF(0.28f, 0.90f, 0.74f, 0.96f), D2D1::ColorF(0.12f, 0.74f, 0.56f, 0.96f));
         if (stats.batteryPct >= 0) {
             bar(L"BAT", stats.batteryPct, y + 84 * dpr, D2D1::ColorF(0.66f, 0.94f, 0.46f, 0.96f), D2D1::ColorF(0.22f, 0.80f, 0.42f, 0.96f));
+        } else {
+            ULONGLONG mins = GetTickCount64() / 60000ULL;
+            wchar_t up[48]{};
+            swprintf_s(up, L"UP  %lluh %llum", mins / 60ULL, mins % 60ULL);
+            DrawTxt(dc, up, gfx.fSmall, x + 16 * dpr, y + 83 * dpr, w * 0.58f, 16 * dpr, th.textPrimary);
+            DrawTxt(dc, L"AC Power", gfx.fMicro, x + w - 82 * dpr, y + 83 * dpr, 66 * dpr, 16 * dpr, th.textMuted);
         }
     }
 
@@ -990,7 +1009,7 @@ struct ShellApp {
                 darkMode ? D2D1::ColorF(0.64f, 0.86f, 1.0f, 0.88f) : D2D1::ColorF(0.08f, 0.34f, 0.72f, 0.90f));
         DrawTxt(dc, ok ? L"Live" : L"Click to refresh", gfx.fMicro, x + w - 98 * dpr, y + 10 * dpr, 82 * dpr, 16 * dpr, th.textMuted);
         DrawTxt(dc, glyph, gfx.fIconLg, x + 16 * dpr, y + 28 * dpr, 44 * dpr, 44 * dpr,
-                ok ? D2D1::ColorF(1.0f, 0.84f, 0.36f, 0.96f) : th.textSecondary);
+                ok ? (darkMode ? D2D1::ColorF(1.0f, 0.84f, 0.36f, 0.96f) : D2D1::ColorF(0.90f, 0.54f, 0.04f, 0.98f)) : th.textSecondary);
         DrawTxt(dc, temp, gfx.fTemp, x + 68 * dpr, y + 24 * dpr, w - 84 * dpr, 36 * dpr, th.textPrimary);
         DrawTxt(dc, cond, gfx.fSmall, x + 70 * dpr, y + 58 * dpr, w - 86 * dpr, 18 * dpr, th.textSecondary);
     }
@@ -1070,11 +1089,15 @@ struct ShellApp {
             float ty = qy + (pg.tileY0 - pg.pad) + row * (pg.tileH + pg.gap);
             bool on = actives[i];
             float hover = panelTileHover[i];
+            // Active tiles use pure colored liquid-glass tint (kit 0.0) in Light Mode so kit 6.0's white fill never washes out white text.
+            float tileKit = on ? (darkMode ? th.tileKit : 0.0f) : th.tileKit;
+            float tileTint = on ? (darkMode ? 0.44f : 0.62f) : (darkMode ? 0.12f : 0.18f);
+            float tileKitStr = on ? (darkMode ? 0.36f : 0.0f) : th.tileStrength;
             gfx.DrawGlassRect(s, tx, ty, pg.tileW, pg.tileH, 15.f, ox, oy, dpr, P(), opacity,
-                              on ? 0.42f : (darkMode ? 0.12f : 0.20f),
+                              tileTint,
                               on ? 10.f : 12.f,
                               hover * 0.26f, 0, 0,
-                              th.tileKit, on ? 0.38f : th.tileStrength,
+                              tileKit, tileKitStr,
                               0.20f, 3.0f, 0, 0, 0, 1.0f, on ? tints[i] : nullptr);
         }
 
@@ -1174,8 +1197,11 @@ struct ShellApp {
             float fw = std::max(12 * dpr, sw * std::clamp(val, 0.f, 1.f));
             D2D1_COLOR_F fc = dimFill ? D2D1::ColorF(0.60f, 0.68f, 0.78f, 0.55f) : th.trackFill;
             FillRound(dc, sx, trY, fw, sh, 6 * dpr, fc);
-            // Crisp knob dot
-            FillRound(dc, sx + fw - 11 * dpr, trY + 1 * dpr, 10 * dpr, 10 * dpr, 5 * dpr, D2D1::ColorF(1, 1, 1, 0.96f));
+            // Crisp knob dot with subtle outer rim so it stays clearly visible on both white & blue fills
+            float kx = sx + fw - 11.5f * dpr, ky = trY + 0.5f * dpr, ks = 11 * dpr;
+            FillRound(dc, kx - 0.5f * dpr, ky - 0.5f * dpr, ks + 1 * dpr, ks + 1 * dpr, (ks + 1 * dpr) * 0.5f,
+                      D2D1::ColorF(0.08f, 0.14f, 0.24f, dimFill ? 0.18f : 0.32f));
+            FillRound(dc, kx, ky, ks, ks, ks * 0.5f, D2D1::ColorF(1, 1, 1, 0.98f));
         };
 
         wchar_t bt[40]{}, vt[40]{};
@@ -1343,11 +1369,11 @@ struct ShellApp {
         s.swap->Present(0, 0);
     }
 
-    // ---------- Export Real Preview Composite BMP (for --preview-shot) ----------
-    bool SavePreviewBmp(const std::wstring& outPath) {
+    // ---------- Export Real Preview Composite BMP (for --preview-shot / --preview-shot-light) ----------
+    bool SavePreviewBmp(const std::wstring& outPath, bool lightTheme = false) {
         UINT W = 1280, H = 720;
         dpr = 1.0f;
-        darkMode = true;
+        darkMode = !lightTheme;
         quietMode = false;
         wifiOnline = true;
         hideTaskbar = false;
@@ -1470,8 +1496,10 @@ struct ShellApp {
             DrawDockIconOrBadge(dc, dock[i], cx - sz * 0.5f, dy + dh - 13.f - sz, sz);
             if (dock[i].isActive || dock[i].isFocused) {
                 float dotW = dock[i].isFocused ? 14.f : 5.f;
-                FillRound(dc, cx - dotW * 0.5f, dy + dh - 7.5f, dotW, 4.5f, 2.25f,
-                          dock[i].isFocused ? D2D1::ColorF(0.32f, 0.76f, 1.0f, 1.0f) : D2D1::ColorF(1, 1, 1, 0.80f));
+                D2D1_COLOR_F dcCol = dock[i].isFocused
+                    ? D2D1::ColorF(0.32f, 0.76f, 1.0f, 1.0f)
+                    : (darkMode ? D2D1::ColorF(1, 1, 1, 0.80f) : D2D1::ColorF(0.08f, 0.18f, 0.36f, 0.68f));
+                FillRound(dc, cx - dotW * 0.5f, dy + dh - 7.5f, dotW, 4.5f, 2.25f, dcCol);
             }
             cur += 58.f;
         }
@@ -1577,6 +1605,7 @@ LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         else if (x >= slots[5].x && x <= slots[5].x + slots[5].w) g.ToggleSearch();
         else if (x >= slots[6].x && x <= slots[6].x + slots[6].w) { g.audio.ToggleMute(); g.muted = g.audio.IsMuted(); }
         else if (x >= slots[7].x) g.TogglePanel();
+        else if (g.quietMode && x >= static_cast<float>(g.sMenu.w) - 332.f * g.dpr && x < slots[5].x) { g.quietMode = false; }
         return 0;
     }
     case WM_RBUTTONUP: { POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }; ClientToScreen(hwnd, &pt); g.ShowContextMenu(hwnd, pt); return 0; }
@@ -1702,14 +1731,24 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         float sx = pg.innerX + 12 * g.dpr, sw = pg.innerW - 24 * g.dpr;
         g.vol = std::clamp((mx - sx) / sw, 0.f, 1.f);
         g.audio.SetVolume(g.vol);
+        if (g.muted && g.vol > 0.01f) { g.audio.ToggleMute(); g.muted = false; }
     };
     auto handleBright = [&](int mx) {
         float sx = pg.innerX + 12 * g.dpr, sw = pg.innerW - 24 * g.dpr;
         g.brightness = std::clamp((mx - sx) / sw, 0.05f, 1.f);
         g.bright.SetLevel(g.brightness);
     };
+    auto hitActionPill = [&](float x, float y) -> int {
+        if (y < pg.actY || y > pg.actY + pg.actH) return -1;
+        for (int i = 0; i < 3; ++i) {
+            float ax = pg.innerX + i * (pg.actW + pg.gap);
+            if (x >= ax && x <= ax + pg.actW) return i;
+        }
+        return -1;
+    };
     switch (msg) {
     case WM_MOUSEMOVE: {
+        if (!g.showPanel) return 0;
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
         if (!g.panelMouseIn) {
             g.panelMouseIn = true;
@@ -1733,28 +1772,31 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (x >= bx && x <= bx + 26 * g.dpr) { g.panelHoverMedia = i; break; }
             }
         }
-        if (y >= pg.actY && y <= pg.actY + pg.actH) {
-            int idx = static_cast<int>((x - pg.innerX) / (pg.actW + pg.gap));
-            if (idx >= 0 && idx < 3) g.panelHoverAction = idx;
-        }
+        g.panelHoverAction = hitActionPill(x, y);
         return 0;
     }
     case WM_MOUSELEAVE: g.panelMouseIn = false; g.panelHoverTile = g.panelHoverMedia = g.panelHoverAction = -1; return 0;
     case WM_LBUTTONDOWN: {
+        if (!g.showPanel) return 0;
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
-        if (y >= pg.brightY + 22 * g.dpr && y <= pg.brightY + pg.sliderH) {
-            g.draggingBright = true; SetCapture(hwnd); handleBright(static_cast<int>(x));
-        } else if (y >= pg.volY + 22 * g.dpr && y <= pg.volY + pg.sliderH) {
-            g.draggingVol = true; SetCapture(hwnd); handleVol(static_cast<int>(x));
+        if (x >= pg.innerX && x <= pg.innerX + pg.innerW) {
+            if (y >= pg.brightY + 22 * g.dpr && y <= pg.brightY + pg.sliderH) {
+                g.draggingBright = true; SetCapture(hwnd); handleBright(static_cast<int>(x));
+            } else if (y >= pg.volY + 22 * g.dpr && y <= pg.volY + pg.sliderH) {
+                g.draggingVol = true; SetCapture(hwnd); handleVol(static_cast<int>(x));
+            }
         }
         return 0;
     }
     case WM_LBUTTONUP: {
         if (g.draggingVol) { g.draggingVol = false; ReleaseCapture(); return 0; }
         if (g.draggingBright) { g.draggingBright = false; ReleaseCapture(); return 0; }
+        if (!g.showPanel) return 0;
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
         // Volume mute header click
-        if (y >= pg.volY && y <= pg.volY + 22 * g.dpr) { g.audio.ToggleMute(); g.muted = g.audio.IsMuted(); return 0; }
+        if (x >= pg.innerX && x <= pg.innerX + pg.innerW && y >= pg.volY && y <= pg.volY + 22 * g.dpr) {
+            g.audio.ToggleMute(); g.muted = g.audio.IsMuted(); return 0;
+        }
         // Tiles
         for (int i = 0; i < 6; ++i) {
             int col = i % 2, row = i / 2;
@@ -1785,12 +1827,10 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
         }
         // Actions
-        if (y >= pg.actY && y <= pg.actY + pg.actH) {
-            int idx = static_cast<int>((x - pg.innerX) / (pg.actW + pg.gap));
-            if (idx == 0) g.LaunchTarget(L"ms-settings:");
-            else if (idx == 1) g.LaunchTarget(L"taskmgr.exe");
-            else if (idx == 2) PostQuitMessage(0);
-        }
+        int actIdx = hitActionPill(x, y);
+        if (actIdx == 0) g.LaunchTarget(L"ms-settings:");
+        else if (actIdx == 1) g.LaunchTarget(L"taskmgr.exe");
+        else if (actIdx == 2) PostQuitMessage(0);
         return 0;
     }
     case WM_KEYDOWN: if (wp == VK_ESCAPE) g.TogglePanel(); return 0;
@@ -1816,6 +1856,9 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     };
     switch (msg) {
     case WM_MOUSEMOVE: {
+        if (!g.showSearch) return 0;
+        TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
+        TrackMouseEvent(&tme);
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
         g.searchFilterHover = -1;
         g.searchHover = -1;
@@ -1835,7 +1878,9 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_MOUSELEAVE: g.searchFilterHover = -1; g.searchHover = -1; return 0;
     case WM_LBUTTONUP: {
+        if (!g.showSearch) return 0;
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
         if (y >= sg.filterY && y <= sg.filterY + sg.filterH) {
             float fx = sg.pad + 16 * g.dpr;
@@ -1865,6 +1910,7 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_CHAR:
+        if (!g.showSearch) return 0;
         if (wp == VK_BACK) { if (!g.query.empty()) g.query.pop_back(); g.UpdateSearchResults(); g.caretPhase = 0.0f; }
         else if (wp == VK_RETURN) {
             if (!g.mathResult.empty()) copyMath();
@@ -1917,13 +1963,23 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         return (coreOk && gfxOk) ? 0 : 2;
     }
 
-    // Preview screenshot export
+    // Preview screenshot export (--preview-shot or --preview-shot-light)
+    if (cmdLine && std::wcsstr(cmdLine, L"--preview-shot-light")) {
+        const wchar_t* p = std::wcsstr(cmdLine, L"--preview-shot-light") + 20;
+        while (*p == L' ' || *p == L'"') ++p;
+        std::wstring out = p;
+        while (!out.empty() && (out.back() == L'"' || out.back() == L' ')) out.pop_back();
+        bool ok = g.gfx.Init(1280, 720) && g.SavePreviewBmp(out, true);
+        g.Cleanup();
+        CoUninitialize();
+        return ok ? 0 : 3;
+    }
     if (cmdLine && std::wcsstr(cmdLine, L"--preview-shot")) {
         const wchar_t* p = std::wcsstr(cmdLine, L"--preview-shot") + 14;
         while (*p == L' ' || *p == L'"') ++p;
         std::wstring out = p;
         while (!out.empty() && (out.back() == L'"' || out.back() == L' ')) out.pop_back();
-        bool ok = g.gfx.Init(1280, 720) && g.SavePreviewBmp(out);
+        bool ok = g.gfx.Init(1280, 720) && g.SavePreviewBmp(out, false);
         g.Cleanup();
         CoUninitialize();
         return ok ? 0 : 3;

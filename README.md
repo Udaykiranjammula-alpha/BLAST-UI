@@ -59,8 +59,8 @@ BLAST-UI-BUILD.bat
 Outputs:
 - `build\glass_vs.cso` (`vs_5_0`, `668` B) &amp; `build\glass_ps.cso` (`ps_5_0`, `99,056` B)
 - `build\BLAST-UI.res` (7-layer `16`–`256` px 32-bpp icon + `VERSIONINFO`)
-- `build\BLAST UI.exe` (`334,848` B, MIT Liquid Glass Desktop Shell v4.0.0)
-- `build\BLAST-UI-Setup.exe` (`2,394,421` B, Inno Setup 6 per-user installer)
+- `build\BLAST UI.exe` (`337,920` B, MIT Liquid Glass Desktop Shell v4.0.0)
+- `build\BLAST-UI-Setup.exe` (`2,395,967` B, Inno Setup 6 per-user installer)
 
 Run automated checks:
 ```bat
@@ -70,7 +70,7 @@ Run automated checks:
 
 ## Verified Checksum (`v4.0.0`)
 
-- **`BLAST-UI-Setup.exe`** (`2,394,421` B): `636ecb728066fdcf54ccc7e475ec075e0423ae439f979ff472b05572057d3e7d`
+- **`BLAST-UI-Setup.exe`** (`2,395,967` B): `3d131cb9cca3e74426503f1940bf6f37eb9f64fdc4be43dd321d685e9a517fd3`
 - Checksums for all release assets (`BLAST-UI-Setup.exe`, `BLAST-UI-Portable-v4.0.0.zip`, and `BLAST-UI-by-Udaykiran-Jammula-v4.0.0-MIT-Package.zip`) are published in `SHA256SUMS.txt` on the [v4.0.0 GitHub Release](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v4.0.0).
 
 ## Licensing & Attribution
