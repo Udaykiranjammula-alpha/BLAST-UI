@@ -1,5 +1,23 @@
 # Changelog — BLAST UI by Udaykiran Jammula
 
+## 5.1.0 — 2026-12-31
+
+### Fixed
+- **Dark Mode Liquid Glass washed-out contrast**: Passed explicit smoked obsidian glass tints (`kDarkGlassTint` / `kDarkCardTint`) and calibrated `kitStrength` / `frostedOpacity` across Menu Bar, Dock, Widgets, Quick Panel (outer shell + inactive tiles + cards), Quick Search, and Dock tooltips — eliminating milky lavender blowout behind `Quiet Mode`, `Taskbar`, `Now Playing`, sliders, and search rows
+- **Outer micro-bezel edge separation**: Added a delicate `1px` outer bezel stroke inside `StrokeGlassRim()` and dialed down redundant `FillSpecularTop()` wash in Dark Mode so every panel, widget, and pill reads as crisp 3D physical glass in both Dark & Light Mode
+- **Quick Panel media button hit-test mismatch**: Extracted shared `GetPanelMediaBtnRect()` helper so hover & click regions match the rendered Prev / Play-Pause / Next buttons pixel-for-pixel (fixing `ix + innerW - 96 + i*29` vs `-94 + i*28` drift and full-card Y hit zone)
+- **Weather widget detail alignment & `Live` dot overlap**: Added left-aligned `fDetail` DirectWrite font so humidity/wind (`48% · 12 km/h`) aligns flush beneath `Clear sky`, and measured `"Live"` width dynamically for the green status dot
+- **Dock hover tooltip lift offset & corner padding**: Included magnification `lift` in `tipY` so tooltip clearance stays uniform when hovered, and bumped dock horizontal `padX` from `18` to `22` px
+- **`--preview-shot` / `--preview-shot-light` PNG format mismatch**: Added native WIC PNG encoder (`SaveBgraAsPng`) so `.png` output paths write real PNG files instead of raw BMP bytes
+- **Windows 11 Terminal dock matching**: Mapped `windowsterminal.exe` to pinned `powershell.exe` in `MatchesPinnedUwpTitle()` with a matching `--self-test` assertion
+- **Stale comment cleanup**: Removed outdated `v4.0` inline comment in `src/main.cpp` and bumped `WinHttpOpen` user agent to `BLAST-UI/5.1`
+
+### Improved
+- **System Status radial gauges**: Added subtle dark/frosted inner discs behind `CPU` / `RAM` / `BAT` percentages for razor-sharp legibility over bright wallpaper highlights
+- **Quick Panel Now Playing & Sliders**: Thicker `4.5px` progress bar with glowing scrubber dot, `11px` bordered recessed capsule tracks, and deeper smoked obsidian `Settings` / `Task Mgr` action pills
+- **Quick Search header**: Replaced redundant top-right `Tab filter` hint with a dynamic result counter pill (`Math + 3` / `6 results`)
+- **Deeper ambient fallback wallpaper**: Refined oceanic sapphire-indigo-aurora palette for dramatic Liquid Glass contrast
+
 ## 5.0.0 — 2026-12-31
 
 ### Added

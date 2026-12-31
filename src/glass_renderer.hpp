@@ -1,5 +1,5 @@
 #pragma once
-// BLAST UI v5.0 by Udaykiran Jammula — Direct3D 11 + Direct2D + DirectWrite + DXGI Capture
+// BLAST UI v5.1 by Udaykiran Jammula — Direct3D 11 + Direct2D + DirectWrite + DXGI Capture
 // Uses the MIT-licensed shader/glass.hlsl (derived from BubuOS, Copyright (c) 2026 hellomyfriend19).
 
 #include "shell_core.hpp"
@@ -121,10 +121,10 @@ struct ShellGfx {
     // Shared DirectWrite fonts
     IDWriteTextFormat *fMenu = nullptr, *fMenuBold = nullptr, *fClock = nullptr,
                       *fDate = nullptr, *fTitle = nullptr, *fBody = nullptr,
-                      *fSmall = nullptr, *fMicro = nullptr, *fSearch = nullptr,
-                      *fTemp = nullptr, *fIcon = nullptr, *fIconSm = nullptr,
-                      *fIconLg = nullptr, *fStatNum = nullptr, *fKey = nullptr,
-                      *fSearchVal = nullptr;
+                      *fSmall = nullptr, *fMicro = nullptr, *fDetail = nullptr,
+                      *fSearch = nullptr, *fTemp = nullptr, *fIcon = nullptr,
+                      *fIconSm = nullptr, *fIconLg = nullptr, *fStatNum = nullptr,
+                      *fKey = nullptr, *fSearchVal = nullptr;
 
     std::wstring shaderPath, shaderStatus = L"DXBC CSO", gpuName = L"Direct3D 11";
     FILETIME lastShaderTime{};
@@ -200,6 +200,7 @@ struct ShellGfx {
         mkFont(&fBody,      12.5f, DWRITE_FONT_WEIGHT_NORMAL);
         mkFont(&fSmall,     11.5f, DWRITE_FONT_WEIGHT_MEDIUM);
         mkFont(&fMicro,     10.0f, DWRITE_FONT_WEIGHT_BOLD);
+        mkFont(&fDetail,    10.2f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_LEADING);
         mkFont(&fKey,       10.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
         mkFont(&fStatNum,   13.0f, DWRITE_FONT_WEIGHT_BOLD,       DWRITE_TEXT_ALIGNMENT_CENTER);
         mkFont(&fSearch,    18.5f, DWRITE_FONT_WEIGHT_NORMAL);
@@ -285,37 +286,37 @@ struct ShellGfx {
             for (UINT x = 0; x < w; ++x) {
                 float nx = static_cast<float>(x) / std::max(1u, w - 1);
                 float t = 0.45f * nx + 0.55f * ny;
-                // Deeper oceanic base gives glass panels dramatic luminous contrast
-                float r = 7.f  + (22.f  - 7.f)  * t;
-                float g = 22.f + (58.f  - 22.f) * t;
-                float b = 62.f + (132.f - 62.f) * t;
+                // Deeper oceanic sapphire-indigo base so smoked dark glass & luminous light glass both shine
+                float r = 6.f  + (20.f  - 6.f)  * t;
+                float g = 18.f + (46.f  - 18.f) * t;
+                float b = 56.f + (116.f - 56.f) * t;
                 auto orb = [&](float cx, float cy, float rad, float cr, float cg, float cb, float s) {
                     float dx = (nx - cx) * aspect, dy = ny - cy;
                     float e = expf(-(dx * dx + dy * dy) / (rad * rad)) * s;
                     r += cr * e; g += cg * e; b += cb * e;
                 };
-                orb(0.10f + 0.02f * sinf(phase * 0.4f), 0.16f, 0.48f,  34, 188, 255, 0.90f);
-                orb(0.88f - 0.02f * cosf(phase * 0.3f), 0.22f, 0.50f, 168,  86, 255, 0.78f);
-                orb(0.76f, 0.84f, 0.54f, 255, 118, 138, 0.82f);
-                orb(0.24f, 0.88f, 0.48f,  32, 228, 198, 0.74f);
-                orb(0.50f, 0.44f, 0.40f,  58, 132, 255, 0.48f);
+                orb(0.10f + 0.02f * sinf(phase * 0.4f), 0.16f, 0.46f,  26, 170, 255, 0.80f);
+                orb(0.88f - 0.02f * cosf(phase * 0.3f), 0.24f, 0.48f, 142,  72, 245, 0.72f);
+                orb(0.76f, 0.84f, 0.50f, 232,  96, 148, 0.70f);
+                orb(0.24f, 0.88f, 0.46f,  24, 206, 186, 0.68f);
+                orb(0.50f, 0.44f, 0.38f,  46, 114, 238, 0.44f);
                 // Crisp silk ribbons so refraction bending & chromatic rim shine unmistakably through every glass panel
                 float wave1 = 0.46f + 0.13f * sinf(nx * 5.2f + phase) + 0.035f * cosf(nx * 11.0f);
-                float rib1 = expf(-powf((ny - wave1) * 16.0f, 2.0f)) * 0.48f;
+                float rib1 = expf(-powf((ny - wave1) * 16.0f, 2.0f)) * 0.38f;
                 float wave2 = 0.62f - 0.10f * cosf(nx * 4.6f - phase * 0.8f);
-                float rib2 = expf(-powf((ny - wave2) * 20.0f, 2.0f)) * 0.34f;
+                float rib2 = expf(-powf((ny - wave2) * 20.0f, 2.0f)) * 0.28f;
                 float wave3 = 0.28f + 0.07f * sinf(nx * 3.8f - phase * 0.5f);
-                float rib3 = expf(-powf((ny - wave3) * 22.0f, 2.0f)) * 0.24f;
-                r += 245.f * rib1 + 108.f * rib2 + 120.f * rib3;
-                g += 246.f * rib1 + 218.f * rib2 + 236.f * rib3;
+                float rib3 = expf(-powf((ny - wave3) * 22.0f, 2.0f)) * 0.20f;
+                r += 225.f * rib1 + 98.f * rib2 + 108.f * rib3;
+                g += 232.f * rib1 + 198.f * rib2 + 216.f * rib3;
                 b += 255.f * rib1 + 255.f * rib2 + 255.f * rib3;
                 // Subtle diagonal glass caustic filaments
                 float diag = sinf((nx * 20.0f + ny * 10.0f) + phase) * 0.5f + 0.5f;
-                float sheen = powf(diag, 12.0f) * 18.0f;
+                float sheen = powf(diag, 12.0f) * 15.0f;
                 r += sheen * 0.68f; g += sheen * 0.90f; b += sheen;
-                // Slight vignette around corners for cinema-grade depth
+                // Cinema-grade vignette around edges
                 float vx = nx - 0.5f, vy = ny - 0.5f;
-                float vig = 1.0f - 0.18f * (vx * vx + vy * vy) * 2.2f;
+                float vig = 1.0f - 0.22f * (vx * vx + vy * vy) * 2.2f;
                 r *= vig; g *= vig; b *= vig;
                 size_t idx = (static_cast<size_t>(y) * w + x) * 4;
                 buf[idx + 0] = static_cast<uint8_t>(std::clamp(b, 0.f, 255.f));
@@ -596,10 +597,35 @@ struct ShellGfx {
         return bmp;
     }
 
+    bool SaveBgraAsPng(const std::wstring& path, UINT w, UINT h, const uint8_t* bgra) const {
+        if (!wic || !bgra || w == 0 || h == 0) return false;
+        IWICStream* stream = nullptr;
+        IWICBitmapEncoder* enc = nullptr;
+        IWICBitmapFrameEncode* frame = nullptr;
+        bool ok = false;
+        if (SUCCEEDED(wic->CreateStream(&stream)) &&
+            SUCCEEDED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
+            SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) &&
+            SUCCEEDED(enc->Initialize(stream, WICBitmapEncoderNoCache)) &&
+            SUCCEEDED(enc->CreateNewFrame(&frame, nullptr)) &&
+            SUCCEEDED(frame->Initialize(nullptr)) &&
+            SUCCEEDED(frame->SetSize(w, h))) {
+            WICPixelFormatGUID pf = GUID_WICPixelFormat32bppBGRA;
+            if (SUCCEEDED(frame->SetPixelFormat(&pf)) &&
+                SUCCEEDED(frame->WritePixels(h, w * 4, w * h * 4, const_cast<BYTE*>(bgra))) &&
+                SUCCEEDED(frame->Commit()) &&
+                SUCCEEDED(enc->Commit())) {
+                ok = true;
+            }
+        }
+        SafeRel(frame); SafeRel(enc); SafeRel(stream);
+        return ok;
+    }
+
     void Cleanup() {
         SafeRel(fSearchVal); SafeRel(fKey); SafeRel(fStatNum);
         SafeRel(fIconLg); SafeRel(fIconSm); SafeRel(fIcon); SafeRel(fTemp);
-        SafeRel(fSearch); SafeRel(fMicro); SafeRel(fSmall); SafeRel(fBody);
+        SafeRel(fSearch); SafeRel(fDetail); SafeRel(fMicro); SafeRel(fSmall); SafeRel(fBody);
         SafeRel(fTitle); SafeRel(fDate); SafeRel(fClock); SafeRel(fMenuBold); SafeRel(fMenu);
         SafeRel(roundCap);
         SafeRel(srvSdf); SafeRel(texSdf);

@@ -48,7 +48,7 @@ namespace bui {
 
 constexpr wchar_t kAppName[]     = L"BLAST UI";
 constexpr wchar_t kAppFullName[] = L"BLAST UI by Udaykiran Jammula";
-constexpr wchar_t kAppVersion[]  = L"5.0.0";
+constexpr wchar_t kAppVersion[]  = L"5.1.0";
 
 struct GlassPreset {
     const wchar_t* name;
@@ -409,9 +409,10 @@ inline ParsedWeather ParseWeatherPayload(const std::string& body) {
     return pw;
 }
 
-// ---------- UWP Duplicate Detection ----------
-// ApplicationFrameHost.exe wraps Settings/Calculator/etc. Match by window title so pinned dock icons never duplicate.
+// ---------- UWP & Modern Windows App Alias / Duplicate Detection ----------
+// ApplicationFrameHost.exe wraps Settings/Calculator/etc. WindowsTerminal.exe fronts PowerShell/Terminal on Win11.
 inline bool MatchesPinnedUwpTitle(const std::wstring& exeLower, const std::wstring& title, const std::wstring& pinnedExeMatch) {
+    if (exeLower == L"windowsterminal.exe" && pinnedExeMatch == L"powershell.exe") return true;
     if (exeLower != L"applicationframehost.exe") return false;
     std::wstring low = ToLower(title);
     if (pinnedExeMatch == L"systemsettings.exe" && (low == L"settings" || low.find(L"windows settings") != std::wstring::npos)) return true;
@@ -444,7 +445,7 @@ struct WeatherState {
             std::unique_ptr<std::shared_ptr<Shared>> ptr(static_cast<std::shared_ptr<Shared>*>(param));
             auto st = *ptr;
             std::string body;
-            HINTERNET hSess = WinHttpOpen(L"BLAST-UI/5.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            HINTERNET hSess = WinHttpOpen(L"BLAST-UI/5.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 WinHttpSetTimeouts(hSess, 2000, 2000, 2000, 2500);
@@ -945,6 +946,7 @@ inline bool RunCoreSelfTests() {
 
     bool uwpOk = MatchesPinnedUwpTitle(L"applicationframehost.exe", L"Settings", L"systemsettings.exe") &&
                  MatchesPinnedUwpTitle(L"applicationframehost.exe", L"Calculator", L"calc.exe") &&
+                 MatchesPinnedUwpTitle(L"windowsterminal.exe", L"Windows PowerShell", L"powershell.exe") &&
                  !MatchesPinnedUwpTitle(L"applicationframehost.exe", L"Settings", L"explorer.exe") &&
                  !MatchesPinnedUwpTitle(L"notepad.exe", L"Settings", L"systemsettings.exe");
 

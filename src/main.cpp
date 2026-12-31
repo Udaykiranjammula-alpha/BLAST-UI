@@ -1,4 +1,4 @@
-// BLAST UI v5.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
+// BLAST UI v5.1 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
 // License: MIT (see LICENSE and NOTICE.md).
 // Built from scratch using Win32, Direct3D 11, Direct2D, DirectWrite, DirectComposition,
 // DXGI Desktop Duplication, Core Audio COM, DDC/CI Brightness, WinHTTP Weather,
@@ -87,21 +87,24 @@ struct ThemePalette {
     float menuStrength;
 };
 
+constexpr float kDarkGlassTint[3] = { 0.045f, 0.070f, 0.140f };
+constexpr float kDarkCardTint[3]  = { 0.030f, 0.050f, 0.105f };
+
 inline ThemePalette MakeTheme(bool dark) {
     if (dark) {
         return {
             D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.98f),
-            D2D1::ColorF(0.88f, 0.94f, 1.00f, 0.90f),
-            D2D1::ColorF(0.84f, 0.91f, 0.99f, 0.84f),
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.28f),
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.48f),
+            D2D1::ColorF(0.86f, 0.92f, 0.99f, 0.88f),
+            D2D1::ColorF(0.76f, 0.85f, 0.96f, 0.78f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.24f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.42f),
             D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.16f),
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.20f),
             D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.18f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.20f),
             D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.96f),
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.28f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.18f),
             1.0f, 2.0f, 3.0f, 7.0f, 9.0f,
-            0.30f, 0.36f, 0.28f
+            0.10f, 0.0f, 0.14f
         };
     }
     return {
@@ -111,10 +114,10 @@ inline ThemePalette MakeTheme(bool dark) {
         D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.72f),
         D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.92f),
         D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.11f),
-        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.15f),
-        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.17f),
+        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.16f),
+        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.21f),
         D2D1::ColorF(0.06f, 0.48f, 1.00f, 0.96f),
-        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.62f),
+        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.56f),
         1.3f, 4.0f, 4.0f, 6.0f, 9.3f,
         0.24f, 0.34f, 0.28f
     };
@@ -145,7 +148,7 @@ struct ShellApp {
     bool darkMode = true;
     bool quietMode = false;
     bool wifiOnline = true;
-    int presetIdx = 1; // Liquid glass default for v4.0
+    int presetIdx = 1; // Liquid glass default
 
     // Animations
     SpringFloat panelAnim;
@@ -365,7 +368,7 @@ struct ShellApp {
     int ComputeDockSurfaceW() const {
         int n = static_cast<int>(dock.size());
         bool hasDiv = n > static_cast<int>(pinnedDock.size());
-        float base = static_cast<float>(n) * 58.f + (hasDiv ? 18.f : 0.f) + 124.f;
+        float base = static_cast<float>(n) * 58.f + (hasDiv ? 18.f : 0.f) + 132.f;
         return std::min(monW - S(20), S(base));
     }
 
@@ -542,7 +545,7 @@ struct ShellApp {
 
     void ShowShortcuts() {
         MessageBoxW(sMenu.hwnd,
-            L"BLAST UI v5.0 Keyboard & Mouse Shortcuts:\n\n"
+            L"BLAST UI v5.1 Keyboard & Mouse Shortcuts:\n\n"
             L"  Alt + Space              Quick Search & Calculator\n"
             L"  Tab (in Search)          Cycle filter (All / Apps / Actions)\n"
             L"  Ctrl + Alt + T           Toggle Windows Taskbar (with watchdog)\n"
@@ -595,7 +598,7 @@ struct ShellApp {
 
     void ShowAppDropdown(HWND owner, POINT screenPt) {
         HMENU m = CreatePopupMenu();
-        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v5.0...");
+        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v5.1...");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         for (int i = 0; i < 4; ++i)
             AppendMenuW(m, MF_STRING | (presetIdx == i ? MF_CHECKED : 0), CMD_PRESET_0 + i,
@@ -632,7 +635,7 @@ struct ShellApp {
         HMENU m = CreatePopupMenu();
         AppendMenuW(m, MF_STRING, CMD_SHORTCUTS, L"Keyboard Shortcuts...");
         AppendMenuW(m, MF_STRING, CMD_RELOAD, L"Hot-Reload glass.hlsl");
-        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v5.0...");
+        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v5.1...");
         SetForegroundWindow(owner);
         TrackPopupMenu(m, TPM_LEFTALIGN | TPM_TOPALIGN, screenPt.x, screenPt.y, 0, owner, nullptr);
         DestroyMenu(m);
@@ -651,17 +654,22 @@ struct ShellApp {
             dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), br, sw);
         }
     }
-    // Signature directional Liquid Glass rim: bright top-left specular, translucent mid, ice-cyan/violet caustic bottom-right!
+    // Signature directional Liquid Glass rim: delicate dark outer bezel + bright top-left specular + cyan/violet caustic bottom-right!
     void StrokeGlassRim(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r, float sw = 1.25f, bool strong = false) {
         if (w <= 0 || h <= 0) return;
-        float topA = darkMode ? (strong ? 0.72f : 0.56f) : (strong ? 0.96f : 0.88f);
-        float midA = darkMode ? 0.14f : 0.34f;
-        float botA = darkMode ? (strong ? 0.44f : 0.34f) : (strong ? 0.70f : 0.56f);
+        // Subtle outer micro-bezel gives crisp physical edge separation in both Dark & Light Mode
+        if (auto* obr = GetSolidBrush(dc, darkMode ? D2D1::ColorF(0.00f, 0.01f, 0.04f, strong ? 0.42f : 0.28f)
+                                                   : D2D1::ColorF(0.05f, 0.12f, 0.26f, strong ? 0.16f : 0.11f))) {
+            dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x - 0.5f, y - 0.5f, x + w + 0.5f, y + h + 0.5f), r + 0.5f, r + 0.5f), obr, 0.9f);
+        }
+        float topA = darkMode ? (strong ? 0.58f : 0.42f) : (strong ? 0.94f : 0.84f);
+        float midA = darkMode ? 0.10f : 0.30f;
+        float botA = darkMode ? (strong ? 0.34f : 0.24f) : (strong ? 0.66f : 0.50f);
         D2D1_GRADIENT_STOP stops[4] = {
             { 0.00f, D2D1::ColorF(1.00f, 1.00f, 1.00f, topA) },
             { 0.36f, D2D1::ColorF(0.92f, 0.96f, 1.00f, midA) },
-            { 0.70f, D2D1::ColorF(0.68f, 0.88f, 1.00f, midA * 1.15f) },
-            { 1.00f, darkMode ? D2D1::ColorF(0.76f, 0.90f, 1.00f, botA)
+            { 0.70f, D2D1::ColorF(0.66f, 0.88f, 1.00f, midA * 1.15f) },
+            { 1.00f, darkMode ? D2D1::ColorF(0.72f, 0.88f, 1.00f, botA)
                               : D2D1::ColorF(1.00f, 1.00f, 1.00f, botA) }
         };
         ID2D1GradientStopCollection* gsc = nullptr;
@@ -763,6 +771,11 @@ struct ShellApp {
     void DrawArcGauge(ID2D1DeviceContext* dc, float cx, float cy, float rad, float sw,
                       int pct, D2D1_COLOR_F c0, D2D1_COLOR_F c1,
                       const std::wstring& valStr, const std::wstring& lblStr, const ThemePalette& th) {
+        // Subtle inner disc keeps gauge readout crisp over bright wallpaper highlights
+        if (auto* dbr = GetSolidBrush(dc, darkMode ? D2D1::ColorF(0.02f, 0.04f, 0.10f, 0.36f)
+                                                   : D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.24f))) {
+            dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad - sw * 0.45f, rad - sw * 0.45f), dbr);
+        }
         // Track ring
         if (auto* tbr = GetSolidBrush(dc, th.trackBg)) {
             dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad, rad), tbr, sw);
@@ -1006,7 +1019,8 @@ struct ShellApp {
         float px = 10.f * dpr, py = 4.f * dpr, pw = W - 20.f * dpr, ph = H - 8.f * dpr;
         gfx.BeginGlassPass(s);
         gfx.DrawGlassRect(s, px, py, pw, ph, 14.f, ox, oy, dpr, P(), 0.98f,
-                          darkMode ? 0.22f : 0.28f, 12.f, 0, 0, 0, th.menuKit, th.menuStrength, 0.24f, 3.0f);
+                          darkMode ? 0.42f : 0.28f, 12.f, 0, 0, 0, th.menuKit, th.menuStrength, 0.24f, 3.0f,
+                          0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
         gfx.EndGlassPass();
 
         auto* dc = s.d2dCtx;
@@ -1024,7 +1038,7 @@ struct ShellApp {
         int n = static_cast<int>(dock.size());
         int pinCount = static_cast<int>(pinnedDock.size());
         bool hasDiv = n > pinCount;
-        float baseIcon = 48.f * dpr, gap = 10.f * dpr, padX = 18.f * dpr, divW = 16.f * dpr;
+        float baseIcon = 48.f * dpr, gap = 10.f * dpr, padX = 22.f * dpr, divW = 16.f * dpr;
         dockH = 68.f * dpr;
         dockW = n * baseIcon + (n - 1) * gap + (hasDiv ? divW : 0.f) + padX * 2;
         dockX = (W - dockW) * 0.5f;
@@ -1051,7 +1065,8 @@ struct ShellApp {
 
         gfx.BeginGlassPass(s);
         gfx.DrawGlassRect(s, dockX, dockY, dockW, dockH, 24.f, ox, oy, dpr, P(), 0.99f,
-                          darkMode ? 0.06f : 0.14f, 10.f, 0, 0, 0, th.dockKit, 0.54f, 0.30f, 7.0f);
+                          darkMode ? 0.34f : 0.14f, 10.f, 0, 0, 0, th.dockKit, darkMode ? 0.22f : 0.54f, 0.30f, 7.0f,
+                          0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
 
         // Hover tooltip pill using shader/glass.hlsl speech bubble (shape = 3.0)!
         float tipX = 0, tipY = 0, tipW = 0, tipH = 26.f * dpr;
@@ -1059,21 +1074,22 @@ struct ShellApp {
             const auto& hi = dock[dockHover];
             float cx = centers[dockHover];
             float sz = baseIcon * hi.scale;
-            float iy = dockY + dockH - 16.f * dpr - sz - hi.bounce * dpr;
+            float lift = (hi.scale - 1.0f) * 18.f * dpr;
+            float iy = dockY + dockH - 15.f * dpr - sz - lift - hi.bounce * dpr;
             tipW = std::max(64.f * dpr, gfx.MeasureTextWidth(hi.label, gfx.fSmall, 180.f * dpr) + 24.f * dpr);
             tipX = std::clamp(cx - tipW * 0.5f, 8.f * dpr, W - tipW - 8.f * dpr);
-            tipY = std::max(4.f * dpr, iy - tipH - 14.f * dpr);
+            tipY = std::max(4.f * dpr, iy - tipH - 12.f * dpr);
             float tailOff = (cx - (tipX + tipW * 0.5f)) / dpr;
             gfx.DrawGlassRect(s, tipX, tipY, tipW, tipH, 12.f, ox, oy, dpr, P(), 0.99f,
-                              darkMode ? 0.12f : 0.22f, 10.f, 0, 0, 0, th.bubbleKit, 0.72f,
-                              0.24f, 3.0f, 3.0f, tailOff, 6.0f, 1.0f);
+                              darkMode ? 0.52f : 0.22f, 10.f, 0, 0, 0, th.bubbleKit, darkMode ? 0.20f : 0.72f,
+                              0.24f, 3.0f, 3.0f, tailOff, 6.0f, 1.0f, darkMode ? kDarkGlassTint : nullptr);
         }
         gfx.EndGlassPass();
 
         auto* dc = s.d2dCtx;
         dc->SetTarget(s.d2dTarget);
         dc->BeginDraw();
-        FillSpecularTop(dc, dockX + 1.f, dockY + 1.f, dockW - 2.f, dockH * 0.48f, 24.f * dpr, darkMode ? 0.18f : 0.44f);
+        FillSpecularTop(dc, dockX + 1.f, dockY + 1.f, dockW - 2.f, dockH * 0.48f, 24.f * dpr, darkMode ? 0.12f : 0.44f);
         StrokeGlassRim(dc, dockX + 0.5f, dockY + 0.5f, dockW - 1.f, dockH - 1.f, 24.f * dpr, 1.35f, true);
 
         // Divider between pinned apps and live running windows
@@ -1119,8 +1135,9 @@ struct ShellApp {
         auto th = T();
         gfx.BeginGlassPass(s);
         gfx.DrawGlassRect(s, pad, pad, cw, ch, 24.f, ox, oy, dpr, P(), 0.98f,
-                          darkMode ? 0.14f : 0.18f, 14.f, hoverGlow * 0.22f, 0, 0,
-                          th.panelKit, th.panelStrength, 0.30f, 6.0f);
+                          darkMode ? 0.44f : 0.18f, 14.f, hoverGlow * 0.22f, 0, 0,
+                          th.panelKit, th.panelStrength, 0.30f, 6.0f,
+                          0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
         gfx.EndGlassPass();
     }
 
@@ -1243,14 +1260,15 @@ struct ShellApp {
         StrokeGlassRim(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 24.f * dpr, 1.25f, true);
         DrawTxt(dc, L"WEATHER", gfx.fMicro, x + 16 * dpr, y + 10 * dpr, 84 * dpr, 16 * dpr,
                 darkMode ? D2D1::ColorF(0.66f, 0.88f, 1.0f, 0.92f) : D2D1::ColorF(0.06f, 0.34f, 0.78f, 0.92f));
-        // Strictly right-aligned Live / Refresh status badge with indicator dot!
+        // Strictly right-aligned Live / Refresh status badge with dynamically measured green dot!
         DWRITE_TEXT_ALIGNMENT prev = gfx.fMicro->GetTextAlignment();
         gfx.fMicro->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
         std::wstring stLbl = ok ? L"Live" : L"Refresh";
-        DrawTxt(dc, stLbl, gfx.fMicro, x + w - 76 * dpr, y + 10 * dpr, 60 * dpr, 16 * dpr, th.textMuted);
+        DrawTxt(dc, stLbl, gfx.fMicro, x + w - 78 * dpr, y + 10 * dpr, 62 * dpr, 16 * dpr, th.textMuted);
         gfx.fMicro->SetTextAlignment(prev);
         if (ok) {
-            FillRound(dc, x + w - 50 * dpr, y + 15 * dpr, 6 * dpr, 6 * dpr, 3 * dpr, D2D1::ColorF(0.28f, 0.92f, 0.60f, 0.98f));
+            float liveW = gfx.MeasureTextWidth(stLbl, gfx.fMicro, 64.f * dpr);
+            FillRound(dc, x + w - 16 * dpr - liveW - 11 * dpr, y + 15 * dpr, 6 * dpr, 6 * dpr, 3 * dpr, D2D1::ColorF(0.28f, 0.92f, 0.60f, 0.98f));
         }
         // Soft atmospheric halo behind weather glyph
         D2D1_COLOR_F glowInner = ok ? D2D1::ColorF(1.0f, 0.82f, 0.28f, darkMode ? 0.38f : 0.28f)
@@ -1261,7 +1279,7 @@ struct ShellApp {
         DrawTxt(dc, temp, gfx.fTemp, x + 70 * dpr, y + 23 * dpr, w - 84 * dpr, 35 * dpr, th.textPrimary);
         DrawTxt(dc, cond, gfx.fSmall, x + 72 * dpr, y + 57 * dpr, w - 88 * dpr, 16 * dpr, th.textSecondary);
         if (!detail.empty()) {
-            DrawTxt(dc, detail, gfx.fKey, x + 72 * dpr, y + 73 * dpr, w - 88 * dpr, 14 * dpr, th.textMuted);
+            DrawTxt(dc, detail, gfx.fDetail, x + 72 * dpr, y + 73 * dpr, w - 88 * dpr, 14 * dpr, th.textMuted);
         }
     }
 
@@ -1318,22 +1336,30 @@ struct ShellApp {
         return g;
     }
 
+    // Shared exact hit-test / render rectangle for the 3 Quick Panel media transport buttons
+    D2D1_RECT_F GetPanelMediaBtnRect(const PanelGeom& pg, float ix, float my, int i) const {
+        float bx = ix + pg.innerW - 96.f * dpr + i * 29.f * dpr;
+        float by = my + 16.f * dpr;
+        float bs = 26.f * dpr;
+        return D2D1::RectF(bx, by, bx + bs, by + bs);
+    }
+
     void RenderQuickPanelGlass(GlassSurface& s, float qx, float qy, float qw, float qh, float ox, float oy,
                                float opacity, const PanelGeom& pg) {
         auto th = T();
-        // Outer luminous liquid-glass container
+        // Outer luminous liquid-glass container (deep smoked obsidian in Dark Mode)
         gfx.DrawGlassRect(s, qx, qy, qw, qh, 26.f, ox, oy, dpr, P(), opacity,
-                          darkMode ? 0.14f : 0.18f, 20.f, 0, 0, 0,
-                          th.panelKit, th.panelStrength, 0.34f, 9.0f);
+                          darkMode ? 0.56f : 0.18f, 20.f, 0, 0, 0,
+                          th.panelKit, th.panelStrength, 0.36f, 9.0f,
+                          0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
 
         // 6 separate liquid-glass drop tiles!
         bool actives[6] = { wifiOnline, darkMode, quietMode, hideTaskbar, showWidgets, true };
         const float blueTint[3]   = { 0.08f, 0.50f, 1.00f };
-        const float indigoTint[3] = { 0.22f, 0.42f, 0.98f };
+        const float indigoTint[3] = { 0.24f, 0.44f, 0.98f };
         const float purpleTint[3] = { 0.54f, 0.30f, 0.98f };
         const float tealTint[3]   = { 0.04f, 0.72f, 0.68f };
         const float cyanTint[3]   = { 0.08f, 0.58f, 0.98f };
-        const float smokeTint[3]  = { 0.07f, 0.11f, 0.22f };
         const float* tints[6]     = { blueTint, indigoTint, purpleTint, tealTint, blueTint, cyanTint };
 
         for (int i = 0; i < 6; ++i) {
@@ -1342,47 +1368,47 @@ struct ShellApp {
             float ty = qy + (pg.tileY0 - pg.pad) + row * (pg.tileH + pg.gap);
             bool on = actives[i];
             float hover = panelTileHover[i];
-            // Active tiles use rich translucent colored liquid-glass; Dark Mode inactive tiles use smoked obsidian glass for crisp white-text contrast!
+            // Active tiles use rich translucent colored liquid-glass; Dark Mode inactive tiles use deep smoked obsidian glass for crisp AA+ contrast!
             float tileKit = (on || darkMode) ? 0.0f : th.tileKit;
-            float tileTint = on ? (darkMode ? 0.46f : 0.56f) : (darkMode ? 0.34f : 0.18f);
+            float tileTint = on ? (darkMode ? 0.62f : 0.56f) : (darkMode ? 0.68f : 0.20f);
             float tileKitStr = (on || darkMode) ? 0.0f : 0.30f;
-            const float* tc = on ? tints[i] : (darkMode ? smokeTint : nullptr);
+            const float* tc = on ? tints[i] : (darkMode ? kDarkCardTint : nullptr);
             gfx.DrawGlassRect(s, tx, ty, pg.tileW, pg.tileH, 16.f, ox, oy, dpr, P(), opacity,
                               tileTint,
                               on ? 10.f : 14.f,
-                              hover * 0.26f, 0, 0,
+                              hover * 0.24f, 0, 0,
                               tileKit, tileKitStr,
-                              0.18f, 3.0f, 0, 0, 0, 1.0f, tc);
+                              0.20f, 3.0f, 0, 0, 0, 1.0f, tc);
         }
 
         // Now Playing drop glass card
         float ix = qx + (pg.innerX - pg.pad);
         float cardKit = darkMode ? 0.0f : th.tileKit;
-        float cardTint = darkMode ? 0.28f : 0.20f;
+        float cardTint = darkMode ? 0.66f : 0.20f;
         float cardKitStr = darkMode ? 0.0f : 0.32f;
-        const float* cardCol = darkMode ? smokeTint : nullptr;
+        const float* cardCol = darkMode ? kDarkCardTint : nullptr;
         gfx.DrawGlassRect(s, ix, qy + (pg.mediaY - pg.pad), pg.innerW, pg.mediaH, 16.f, ox, oy, dpr, P(), opacity,
-                          cardTint, 14.f, 0, 0, 0, cardKit, cardKitStr, 0.18f, 3.0f, 0, 0, 0, 1.0f, cardCol);
+                          cardTint, 14.f, 0, 0, 0, cardKit, cardKitStr, 0.20f, 3.0f, 0, 0, 0, 1.0f, cardCol);
         // Brightness drop glass card
         gfx.DrawGlassRect(s, ix, qy + (pg.brightY - pg.pad), pg.innerW, pg.sliderH, 16.f, ox, oy, dpr, P(), opacity,
-                          cardTint, 14.f, 0, 0, 0, cardKit, cardKitStr, 0.18f, 3.0f, 0, 0, 0, 1.0f, cardCol);
+                          cardTint, 14.f, 0, 0, 0, cardKit, cardKitStr, 0.20f, 3.0f, 0, 0, 0, 1.0f, cardCol);
         // Volume drop glass card
         gfx.DrawGlassRect(s, ix, qy + (pg.volY - pg.pad), pg.innerW, pg.sliderH, 16.f, ox, oy, dpr, P(), opacity,
-                          cardTint, 14.f, 0, 0, 0, cardKit, cardKitStr, 0.18f, 3.0f, 0, 0, 0, 1.0f, cardCol);
+                          cardTint, 14.f, 0, 0, 0, cardKit, cardKitStr, 0.20f, 3.0f, 0, 0, 0, 1.0f, cardCol);
     }
 
     void RenderQuickPanelContent(ID2D1DeviceContext* dc, float qx, float qy, float qw, float qh, const PanelGeom& pg) {
         auto th = T();
-        FillSpecularTop(dc, qx + 1, qy + 1, qw - 2, qh * 0.24f, 26.f * dpr, darkMode ? 0.18f : 0.46f);
+        FillSpecularTop(dc, qx + 1, qy + 1, qw - 2, qh * 0.20f, 26.f * dpr, darkMode ? 0.12f : 0.44f);
         StrokeGlassRim(dc, qx + 0.5f, qy + 0.5f, qw - 1, qh - 1, 26.f * dpr, 1.35f, true);
 
         DrawTxt(dc, L"Quick Panel", gfx.fTitle, qx + 18 * dpr, qy + 11 * dpr, 160 * dpr, 24 * dpr, th.textPrimary);
         // Crisp glass version pill badge
         float vpW = 42.f * dpr, vpH = 18.f * dpr;
         float vpX = qx + qw - vpW - 14 * dpr, vpY = qy + 14 * dpr;
-        FillRound(dc, vpX, vpY, vpW, vpH, vpH * 0.5f, D2D1::ColorF(darkMode ? 1.f : 0.08f, darkMode ? 1.f : 0.16f, darkMode ? 1.f : 0.30f, darkMode ? 0.14f : 0.10f));
+        FillRound(dc, vpX, vpY, vpW, vpH, vpH * 0.5f, D2D1::ColorF(darkMode ? 1.f : 0.08f, darkMode ? 1.f : 0.16f, darkMode ? 1.f : 0.30f, darkMode ? 0.12f : 0.10f));
         StrokeRound(dc, vpX + 0.5f, vpY + 0.5f, vpW - 1, vpH - 1, vpH * 0.5f, th.rim, 0.8f);
-        DrawTxtCentered(dc, L"v5.0", gfx.fKey, vpX, vpY, vpW, vpH, th.textSecondary);
+        DrawTxtCentered(dc, L"v5.1", gfx.fKey, vpX, vpY, vpW, vpH, th.textSecondary);
 
         const wchar_t* titles[6] = { L"Wi-Fi", L"Dark Mode", L"Quiet Mode", L"Taskbar", L"Widgets", L"Glass Style" };
         const wchar_t* glyphs[6] = { wifiOnline ? L"\uE701" : L"\uE871", L"\uE793", L"\uE708", L"\uE740", L"\uE74C", L"\uE790" };
@@ -1411,13 +1437,13 @@ struct ShellApp {
             float ty = qy + (pg.tileY0 - pg.pad) + row * (pg.tileH + pg.gap);
             bool on = actives[i];
             float hv = panelTileHover[i];
-            FillSpecularTop(dc, tx + 1, ty + 1, pg.tileW - 2, pg.tileH * 0.55f, 16.f * dpr, on ? 0.30f : 0.16f);
+            FillSpecularTop(dc, tx + 1, ty + 1, pg.tileW - 2, pg.tileH * 0.50f, 16.f * dpr, on ? 0.24f : (darkMode ? 0.08f : 0.20f));
             StrokeGlassRim(dc, tx + 0.5f, ty + 0.5f, pg.tileW - 1, pg.tileH - 1, 16.f * dpr, 1.0f + hv * 0.25f, on);
 
             // Glossy circular icon orb
             float orb = 32.f * dpr;
             float oxOrb = tx + 9 * dpr, oyOrb = ty + (pg.tileH - orb) * 0.5f;
-            D2D1_COLOR_F oc = on ? badgeCols[i] : D2D1::ColorF(1, 1, 1, darkMode ? 0.18f : 0.42f);
+            D2D1_COLOR_F oc = on ? badgeCols[i] : D2D1::ColorF(1, 1, 1, darkMode ? 0.13f : 0.42f);
             FillRound(dc, oxOrb, oyOrb, orb, orb, orb * 0.5f, oc);
             if (on) {
                 FillSpecularTop(dc, oxOrb + 1, oyOrb + 1, orb - 2, orb * 0.52f, orb * 0.5f, 0.36f);
@@ -1438,42 +1464,49 @@ struct ShellApp {
 
         // Now Playing glass card content with glossy art & live progress bar!
         float my = qy + (pg.mediaY - pg.pad);
-        FillSpecularTop(dc, ix + 1, my + 1, pg.innerW - 2, pg.mediaH * 0.48f, 16.f * dpr, darkMode ? 0.18f : 0.42f);
+        FillSpecularTop(dc, ix + 1, my + 1, pg.innerW - 2, pg.mediaH * 0.44f, 16.f * dpr, darkMode ? 0.08f : 0.38f);
         StrokeGlassRim(dc, ix + 0.5f, my + 0.5f, pg.innerW - 1, pg.mediaH - 1, 16.f * dpr, 1.0f, false);
         FillGradientBar(dc, ix + 10 * dpr, my + 11 * dpr, 38 * dpr, 38 * dpr, 11 * dpr,
                         D2D1::ColorF(1.00f, 0.36f, 0.56f, 0.98f), D2D1::ColorF(0.56f, 0.22f, 0.96f, 0.98f), true);
-        FillSpecularTop(dc, ix + 11 * dpr, my + 12 * dpr, 36 * dpr, 18 * dpr, 10 * dpr, 0.32f);
+        FillSpecularTop(dc, ix + 11 * dpr, my + 12 * dpr, 36 * dpr, 18 * dpr, 10 * dpr, 0.30f);
         StrokeGlassRim(dc, ix + 10.5f * dpr, my + 11.5f * dpr, 37 * dpr, 37 * dpr, 11 * dpr, 0.9f, false);
         DrawTxtCentered(dc, L"\uEC4F", gfx.fIcon, ix + 10 * dpr, my + 11 * dpr, 38 * dpr, 38 * dpr, D2D1::ColorF(1, 1, 1, 1));
         DrawTxt(dc, media.title, gfx.fMenuBold, ix + 56 * dpr, my + 12 * dpr, pg.innerW - 156 * dpr, 18 * dpr, th.textPrimary);
-        DrawTxt(dc, media.source, gfx.fMicro, ix + 56 * dpr, my + 30 * dpr, pg.innerW - 156 * dpr, 15 * dpr, th.textSecondary);
+        DrawTxt(dc, media.source, gfx.fDetail, ix + 56 * dpr, my + 30 * dpr, pg.innerW - 156 * dpr, 15 * dpr, th.textSecondary);
         const wchar_t* mg[3] = { L"\uE892", mediaPaused ? L"\uE768" : L"\uE769", L"\uE893" };
         for (int i = 0; i < 3; ++i) {
-            float bx = ix + pg.innerW - 96 * dpr + i * 29 * dpr;
-            float by = my + 16 * dpr;
+            D2D1_RECT_F mr = GetPanelMediaBtnRect(pg, ix, my, i);
+            float bx = mr.left, by = mr.top, bs = mr.right - mr.left;
             bool isPlay = (i == 1);
             if (isPlay) {
-                FillRound(dc, bx, by, 26 * dpr, 26 * dpr, 13 * dpr,
+                FillRound(dc, bx, by, bs, bs, bs * 0.5f,
                           D2D1::ColorF(darkMode ? 1.f : 0.08f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.28f,
-                                       (darkMode ? 0.20f : 0.12f) + panelMediaHover[i] * 0.14f));
-                StrokeRound(dc, bx + 0.5f, by + 0.5f, 25 * dpr, 25 * dpr, 12.5f * dpr, th.rim, 0.8f);
+                                       (darkMode ? 0.20f : 0.14f) + panelMediaHover[i] * 0.14f));
+                StrokeRound(dc, bx + 0.5f, by + 0.5f, bs - 1, bs - 1, (bs - 1) * 0.5f, th.rim, 0.8f);
             } else if (panelMediaHover[i] > 0.01f) {
                 D2D1_COLOR_F hc = th.hoverPill; hc.a *= (1.4f * panelMediaHover[i]);
-                FillRound(dc, bx, by, 26 * dpr, 26 * dpr, 13 * dpr, hc);
+                FillRound(dc, bx, by, bs, bs, bs * 0.5f, hc);
             }
-            DrawTxtCentered(dc, mg[i], gfx.fIconSm, bx, by, 26 * dpr, 26 * dpr, th.textPrimary);
+            DrawTxtCentered(dc, mg[i], gfx.fIconSm, bx, by, bs, bs, th.textPrimary);
         }
-        // Subtle live progress bar across bottom of Now Playing card
-        float pbX = ix + 12 * dpr, pbY = my + pg.mediaH - 9.f * dpr, pbW = pg.innerW - 24 * dpr, pbH = 3.5f * dpr;
-        FillRound(dc, pbX, pbY, pbW, pbH, 1.75f * dpr, th.trackBg);
-        FillGradientBar(dc, pbX, pbY, std::max(6.f * dpr, pbW * std::clamp(media.active ? mediaProgress : 0.0f, 0.0f, 1.0f)), pbH, 1.75f * dpr,
-                        D2D1::ColorF(1.00f, 0.44f, 0.66f, 0.96f), D2D1::ColorF(0.68f, 0.42f, 1.00f, 0.96f));
+        // Sleek live progress bar with glowing scrubber dot across bottom of Now Playing card
+        float pbX = ix + 12 * dpr, pbY = my + pg.mediaH - 10.f * dpr, pbW = pg.innerW - 24 * dpr, pbH = 4.5f * dpr;
+        float frac = std::clamp(media.active ? mediaProgress : 0.0f, 0.0f, 1.0f);
+        float pfw = std::max(8.f * dpr, pbW * frac);
+        FillRound(dc, pbX, pbY, pbW, pbH, pbH * 0.5f, th.trackBg);
+        FillGradientBar(dc, pbX, pbY, pfw, pbH, pbH * 0.5f,
+                        D2D1::ColorF(1.00f, 0.34f, 0.62f, 0.98f), D2D1::ColorF(0.54f, 0.32f, 1.00f, 0.98f));
+        if (media.active) {
+            float dotSz = 8.f * dpr;
+            float dxDot = std::clamp(pbX + pfw - dotSz * 0.5f, pbX, pbX + pbW - dotSz);
+            FillRound(dc, dxDot, pbY + (pbH - dotSz) * 0.5f, dotSz, dotSz, dotSz * 0.5f, D2D1::ColorF(1, 1, 1, 0.98f));
+        }
 
         // Redesigned Slider helper (clean header row ABOVE sleek recessed capsule track — zero collision!)
         auto drawSliderCard = [&](float sy, const wchar_t* glyph, const wchar_t* label, int pctVal,
                                   const wchar_t* badge, float val, bool dimFill,
                                   D2D1_COLOR_F fc0, D2D1_COLOR_F fc1) {
-            FillSpecularTop(dc, ix + 1, sy + 1, pg.innerW - 2, pg.sliderH * 0.48f, 16.f * dpr, darkMode ? 0.16f : 0.40f);
+            FillSpecularTop(dc, ix + 1, sy + 1, pg.innerW - 2, pg.sliderH * 0.44f, 16.f * dpr, darkMode ? 0.08f : 0.38f);
             StrokeGlassRim(dc, ix + 0.5f, sy + 0.5f, pg.innerW - 1, pg.sliderH - 1, 16.f * dpr, 1.0f, false);
             // Header row
             DrawTxt(dc, glyph, gfx.fIconSm, ix + 11 * dpr, sy + 7 * dpr, 18 * dpr, 18 * dpr, th.textPrimary);
@@ -1488,12 +1521,14 @@ struct ShellApp {
             gfx.fSmall->SetTextAlignment(prev);
             float bw = 48.f * dpr, bh = 15.f * dpr, bx = ix + pg.innerW - bw - 11 * dpr, by = sy + 8.5f * dpr;
             FillRound(dc, bx, by, bw, bh, bh * 0.5f,
-                      D2D1::ColorF(darkMode ? 1.f : 0.06f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.28f, darkMode ? 0.12f : 0.09f));
-            DrawTxtCentered(dc, badge, gfx.fKey, bx, by, bw, bh, th.textMuted);
+                      D2D1::ColorF(darkMode ? 1.f : 0.06f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.28f, darkMode ? 0.13f : 0.10f));
+            DrawTxtCentered(dc, badge, gfx.fKey, bx, by, bw, bh, th.textSecondary);
 
             // Recessed glass capsule slider track
-            float sx = ix + 12 * dpr, trY = sy + 32 * dpr, sw = pg.innerW - 24 * dpr, sh = 10 * dpr;
+            float sx = ix + 12 * dpr, trY = sy + 31.5f * dpr, sw = pg.innerW - 24 * dpr, sh = 11 * dpr;
             FillRound(dc, sx, trY, sw, sh, sh * 0.5f, th.trackBg);
+            StrokeRound(dc, sx + 0.5f, trY + 0.5f, sw - 1.f, sh - 1.f, (sh - 1.f) * 0.5f,
+                        darkMode ? D2D1::ColorF(1, 1, 1, 0.14f) : D2D1::ColorF(0.05f, 0.12f, 0.26f, 0.14f), 0.7f);
             float fw = std::max(sh, sw * std::clamp(val, 0.f, 1.f));
             if (dimFill) {
                 FillRound(dc, sx, trY, fw, sh, sh * 0.5f, D2D1::ColorF(0.60f, 0.68f, 0.78f, 0.50f));
@@ -1501,11 +1536,11 @@ struct ShellApp {
                 FillGradientBar(dc, sx, trY, fw, sh, sh * 0.5f, fc0, fc1);
             }
             // Sculpted white thumb knob with soft drop ring
-            float ks = 16.f * dpr;
+            float ks = 16.5f * dpr;
             float kx = std::clamp(sx + fw - ks * 0.5f, sx - 1.f, sx + sw - ks + 1.f);
             float ky = trY + (sh - ks) * 0.5f;
             FillRound(dc, kx - 1.0f * dpr, ky - 0.5f * dpr, ks + 2.f * dpr, ks + 2.f * dpr, (ks + 2.f * dpr) * 0.5f,
-                      D2D1::ColorF(0.05f, 0.10f, 0.20f, dimFill ? 0.18f : 0.30f));
+                      D2D1::ColorF(0.02f, 0.06f, 0.14f, dimFill ? 0.20f : 0.34f));
             FillRound(dc, kx, ky, ks, ks, ks * 0.5f, D2D1::ColorF(1, 1, 1, 0.99f));
             StrokeRound(dc, kx + 0.5f, ky + 0.5f, ks - 1.f, ks - 1.f, (ks - 1.f) * 0.5f, D2D1::ColorF(0.75f, 0.85f, 0.98f, 0.65f), 0.8f);
         };
@@ -1513,13 +1548,13 @@ struct ShellApp {
         drawSliderCard(qy + (pg.brightY - pg.pad), L"\uE706", L"Brightness",
                        static_cast<int>(std::lround(brightness * 100)),
                        bright.hardwareSupported ? L"DDC/CI" : L"Display", brightness, false,
-                       D2D1::ColorF(1.00f, 0.82f, 0.36f, 0.96f), D2D1::ColorF(1.00f, 0.96f, 0.88f, 0.98f));
+                       D2D1::ColorF(1.00f, 0.78f, 0.28f, 0.98f), D2D1::ColorF(1.00f, 0.95f, 0.78f, 0.99f));
         drawSliderCard(qy + (pg.volY - pg.pad), muted ? L"\uE74F" : L"\uE767", L"Sound",
                        static_cast<int>(std::lround(vol * 100)),
                        L"Mute", vol, muted,
-                       D2D1::ColorF(0.24f, 0.68f, 1.00f, 0.96f), D2D1::ColorF(0.84f, 0.96f, 1.00f, 0.98f));
+                       D2D1::ColorF(0.18f, 0.64f, 1.00f, 0.98f), D2D1::ColorF(0.76f, 0.94f, 1.00f, 0.99f));
 
-        // Bottom 3 translucent glass action pills with icons (no harsh flat red block!)
+        // Bottom 3 translucent glass action pills with icons (smoked obsidian in Dark Mode!)
         float ay = qy + (pg.actY - pg.pad);
         const wchar_t* acts[3] = { L"Settings", L"Task Mgr", L"Quit" };
         const wchar_t* agly[3] = { L"\uE713", L"\uE9D9", L"\uE7E8" };
@@ -1527,10 +1562,11 @@ struct ShellApp {
             float ax = ix + i * (pg.actW + pg.gap);
             float hv = panelActionHover[i];
             D2D1_COLOR_F abg = (i == 2)
-                ? D2D1::ColorF(0.92f, 0.24f, 0.32f, (darkMode ? 0.44f : 0.78f) + hv * 0.16f)
-                : D2D1::ColorF(darkMode ? 1.f : 0.08f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.28f, (darkMode ? 0.14f : 0.11f) + hv * 0.14f);
+                ? D2D1::ColorF(0.88f, 0.22f, 0.30f, (darkMode ? 0.64f : 0.82f) + hv * 0.14f)
+                : (darkMode ? D2D1::ColorF(0.05f, 0.08f, 0.15f, 0.68f + hv * 0.14f)
+                            : D2D1::ColorF(0.08f, 0.14f, 0.28f, 0.11f + hv * 0.12f));
             FillRound(dc, ax, ay, pg.actW, pg.actH, 12.f * dpr, abg);
-            FillSpecularTop(dc, ax + 1, ay + 1, pg.actW - 2, pg.actH * 0.50f, 12.f * dpr, 0.22f);
+            FillSpecularTop(dc, ax + 1, ay + 1, pg.actW - 2, pg.actH * 0.48f, 12.f * dpr, darkMode ? 0.12f : 0.22f);
             StrokeGlassRim(dc, ax + 0.5f, ay + 0.5f, pg.actW - 1, pg.actH - 1, 12.f * dpr, 1.0f, i == 2);
             D2D1_COLOR_F tc = (i == 2) ? D2D1::ColorF(1, 1, 1, 0.98f) : th.textPrimary;
             DrawTxt(dc, agly[i], gfx.fIconSm, ax + 8 * dpr, ay, 16 * dpr, pg.actH, tc);
@@ -1569,7 +1605,7 @@ struct ShellApp {
     void RenderSearchContent(ID2D1DeviceContext* dc, float sx, float sy, float sw, float sh,
                              bool showCaret, const SearchGeom& sg) {
         auto th = T();
-        FillSpecularTop(dc, sx + 1, sy + 1, sw - 2, sh * 0.24f, 26.f * dpr, darkMode ? 0.20f : 0.48f);
+        FillSpecularTop(dc, sx + 1, sy + 1, sw - 2, sh * 0.18f, 26.f * dpr, darkMode ? 0.10f : 0.44f);
         StrokeGlassRim(dc, sx + 0.5f, sy + 0.5f, sw - 1, sh - 1, 26.f * dpr, 1.35f, true);
 
         // Input row
@@ -1610,8 +1646,16 @@ struct ShellApp {
                             active ? D2D1::ColorF(1, 1, 1, 1) : th.textSecondary);
             fx += fw + 8.f * dpr;
         }
-        DrawKeycap(dc, L"Tab", sx + sw - 92 * dpr, fy + 4 * dpr, 30 * dpr, 18 * dpr, th);
-        DrawTxt(dc, L"filter", gfx.fMicro, sx + sw - 57 * dpr, fy, 42 * dpr, sg.filterH, th.textMuted);
+        // Dynamic result count pill (replaces redundant "Tab filter" hint already in footer)
+        std::wstring cntLbl = !mathResult.empty()
+            ? (L"Math + " + std::to_wstring(matches.size()))
+            : (std::to_wstring(matches.size()) + (matches.size() == 1 ? L" result" : L" results"));
+        float cw = std::max(58.f * dpr, gfx.MeasureTextWidth(cntLbl, gfx.fKey, 110.f * dpr) + 18.f * dpr);
+        float cxPill = sx + sw - cw - 16 * dpr, cyPill = fy + 4 * dpr;
+        FillRound(dc, cxPill, cyPill, cw, 18 * dpr, 9 * dpr,
+                  D2D1::ColorF(darkMode ? 1.f : 0.06f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.28f, darkMode ? 0.12f : 0.09f));
+        StrokeRound(dc, cxPill + 0.5f, cyPill + 0.5f, cw - 1, 17 * dpr, 8.5f * dpr, th.rim, 0.7f);
+        DrawTxtCentered(dc, cntLbl, gfx.fKey, cxPill, cyPill, cw, 18 * dpr, th.textSecondary);
 
         // Luminous translucent Liquid-Glass math card (no solid opaque blue slab!)
         float ry = sy + (sg.rowY0 - sg.pad);
@@ -1690,8 +1734,9 @@ struct ShellApp {
 
         gfx.BeginGlassPass(s);
         gfx.DrawGlassRect(s, sx, sy, sw, sh, 26.f, ox, oy, dpr, P(), a,
-                          darkMode ? 0.16f : 0.18f, 22.f, 0, 0, 0,
-                          th.panelKit, th.panelStrength, 0.36f, 9.0f);
+                          darkMode ? 0.58f : 0.18f, 22.f, 0, 0, 0,
+                          th.panelKit, th.panelStrength, 0.36f, 9.0f,
+                          0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
         gfx.EndGlassPass();
 
         auto* dc = s.d2dCtx;
@@ -1772,15 +1817,20 @@ struct ShellApp {
         auto th = T();
         gfx.BindGlassPipeline(tmp);
 
-        // 1. Top Menu Bar (smoked glass in dark mode for razor-sharp contrast!)
+        // 1. Top Menu Bar (deep smoked glass in Dark Mode for razor-sharp contrast!)
         float mpx = 12, mpy = 6, mpw = W - 24.f, mph = 30;
-        gfx.DrawGlassRect(tmp, mpx, mpy, mpw, mph, 15.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.14f : 0.20f, 12.f, 0, 0, 0, th.menuKit, th.menuStrength, 0.26f, 4.0f);
+        gfx.DrawGlassRect(tmp, mpx, mpy, mpw, mph, 15.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.42f : 0.20f, 12.f, 0, 0, 0,
+                          th.menuKit, th.menuStrength, 0.26f, 4.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
 
         // 2. Four Individual Desktop Widgets (left column — spacious Tahoe proportions!)
-        gfx.DrawGlassRect(tmp, 26,  52, 242, 114, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.14f : 0.18f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.30f, 6.0f);
-        gfx.DrawGlassRect(tmp, 26, 178, 242, 116, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.14f : 0.18f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.30f, 6.0f);
-        gfx.DrawGlassRect(tmp, 26, 306, 242, 168, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.14f : 0.18f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.30f, 6.0f);
-        gfx.DrawGlassRect(tmp, 26, 486, 242,  96, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.14f : 0.18f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.30f, 6.0f);
+        gfx.DrawGlassRect(tmp, 26,  52, 242, 114, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
+                          th.panelKit, th.panelStrength, 0.30f, 6.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
+        gfx.DrawGlassRect(tmp, 26, 178, 242, 116, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
+                          th.panelKit, th.panelStrength, 0.30f, 6.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
+        gfx.DrawGlassRect(tmp, 26, 306, 242, 168, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
+                          th.panelKit, th.panelStrength, 0.30f, 6.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
+        gfx.DrawGlassRect(tmp, 26, 486, 242,  96, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
+                          th.panelKit, th.panelStrength, 0.30f, 6.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
 
         // 3. Quick Panel & Quick Search dark-mode contrast tuning also matches live window
         float qpw = 316.f, qph = 480.f, qpx = W - qpw - 26.f, qpy = 52.f;
@@ -1790,16 +1840,19 @@ struct ShellApp {
         // 4. Quick Search (center)
         float srw = 540.f, srh = 316.f, srx = (W - srw) * 0.5f - 28.f, sry = 178.f;
         auto sg = ComputeSearchGeom();
-        gfx.DrawGlassRect(tmp, srx, sry, srw, srh, 26.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.16f : 0.18f, 22.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.36f, 9.0f);
+        gfx.DrawGlassRect(tmp, srx, sry, srw, srh, 26.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.58f : 0.18f, 22.f, 0, 0, 0,
+                          th.panelKit, th.panelStrength, 0.36f, 9.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
 
-        // 5. Floating Glass Dock + Speech Bubble Tooltip
-        float dw = dock.size() * 48.f + (dock.size() - 1) * 10.f + 16.f + 36.f;
+        // 5. Floating Glass Dock + Speech Bubble Tooltip (matches ComputeDockLayout padX = 22)
+        float dw = dock.size() * 48.f + (dock.size() - 1) * 10.f + 16.f + 44.f;
         float dh = 68.f, dx = (W - dw) * 0.5f, dy = H - dh - 14.f;
-        gfx.DrawGlassRect(tmp, dx, dy, dw, dh, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.06f : 0.14f, 10.f, 0, 0, 0, th.dockKit, 0.54f, 0.30f, 7.0f);
+        gfx.DrawGlassRect(tmp, dx, dy, dw, dh, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.34f : 0.14f, 10.f, 0, 0, 0,
+                          th.dockKit, darkMode ? 0.22f : 0.54f, 0.30f, 7.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
         float tipW = 86.f, tipH = 26.f;
-        float termCx = dx + 18.f + 2 * 58.f + 24.f;
-        float tipX = termCx - tipW * 0.5f, tipY = dy - tipH - 28.f;
-        gfx.DrawGlassRect(tmp, tipX, tipY, tipW, tipH, 12.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.12f : 0.22f, 10.f, 0, 0, 0, th.bubbleKit, 0.72f, 0.24f, 3.0f, 3.0f, 0.f, 6.0f, 1.0f);
+        float termCx = dx + 22.f + 2 * 58.f + 24.f;
+        float tipX = termCx - tipW * 0.5f, tipY = dy - tipH - 30.f;
+        gfx.DrawGlassRect(tmp, tipX, tipY, tipW, tipH, 12.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.52f : 0.22f, 10.f, 0, 0, 0,
+                          th.bubbleKit, darkMode ? 0.20f : 0.72f, 0.24f, 3.0f, 3.0f, 0.f, 6.0f, 1.0f, darkMode ? kDarkGlassTint : nullptr);
         gfx.EndGlassPass();
 
         // Draw Direct2D crisp typography & icons on top
@@ -1819,10 +1872,10 @@ struct ShellApp {
         RenderSearchContent(dc, srx, sry, srw, srh, true, sg);
 
         // Dock contents
-        FillSpecularTop(dc, dx + 1, dy + 1, dw - 2, dh * 0.48f, 24.f, darkMode ? 0.18f : 0.44f);
+        FillSpecularTop(dc, dx + 1, dy + 1, dw - 2, dh * 0.48f, 24.f, darkMode ? 0.12f : 0.44f);
         StrokeGlassRim(dc, dx + 0.5f, dy + 0.5f, dw - 1, dh - 1, 24.f, 1.35f, true);
         int pinN = static_cast<int>(pinnedDock.size());
-        float cur = dx + 18.f;
+        float cur = dx + 22.f;
         for (int i = 0; i < static_cast<int>(dock.size()); ++i) {
             if (i == pinN) {
                 FillRound(dc, cur + 3.f, dy + 14.f, 1.5f, dh - 28.f, 1.f, th.divider);
@@ -1872,11 +1925,16 @@ struct ShellApp {
                 }
                 gfx.ctx->Unmap(stage, 0);
                 if (!outPath.empty()) {
-                    std::ofstream f(outPath, std::ios::binary);
-                    f.write(reinterpret_cast<const char*>(&bfh), sizeof(bfh));
-                    f.write(reinterpret_cast<const char*>(&bih), sizeof(bih));
-                    f.write(reinterpret_cast<const char*>(out.data()), out.size());
-                    ok = f.good() && nonzero > 0;
+                    std::wstring lowOut = ToLower(outPath);
+                    if (lowOut.size() >= 4 && lowOut.substr(lowOut.size() - 4) == L".png") {
+                        ok = gfx.SaveBgraAsPng(outPath, W, H, out.data()) && nonzero > 0;
+                    } else {
+                        std::ofstream f(outPath, std::ios::binary);
+                        f.write(reinterpret_cast<const char*>(&bfh), sizeof(bfh));
+                        f.write(reinterpret_cast<const char*>(&bih), sizeof(bih));
+                        f.write(reinterpret_cast<const char*>(out.data()), out.size());
+                        ok = f.good() && nonzero > 0;
+                    }
                 } else {
                     ok = (nonzero > 0);
                 }
@@ -2111,8 +2169,8 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (y >= pg.mediaY && y <= pg.mediaY + pg.mediaH) {
             for (int i = 0; i < 3; ++i) {
-                float bx = pg.innerX + pg.innerW - 94 * g.dpr + i * 28 * g.dpr;
-                if (x >= bx && x <= bx + 26 * g.dpr) { g.panelHoverMedia = i; break; }
+                D2D1_RECT_F mr = g.GetPanelMediaBtnRect(pg, pg.innerX, pg.mediaY, i);
+                if (x >= mr.left && x <= mr.right && y >= mr.top && y <= mr.bottom) { g.panelHoverMedia = i; break; }
             }
         }
         g.panelHoverAction = hitActionPill(x, y);
@@ -2157,11 +2215,11 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
         }
-        // Media buttons
+        // Media buttons (exact shared rect with renderer!)
         if (y >= pg.mediaY && y <= pg.mediaY + pg.mediaH) {
             for (int i = 0; i < 3; ++i) {
-                float bx = pg.innerX + pg.innerW - 94 * g.dpr + i * 28 * g.dpr;
-                if (x >= bx && x <= bx + 26 * g.dpr) {
+                D2D1_RECT_F mr = g.GetPanelMediaBtnRect(pg, pg.innerX, pg.mediaY, i);
+                if (x >= mr.left && x <= mr.right && y >= mr.top && y <= mr.bottom) {
                     if (i == 0) { SendMediaKey(VK_MEDIA_PREV_TRACK); g.mediaProgress = 0.08f; }
                     else if (i == 1) { SendMediaKey(VK_MEDIA_PLAY_PAUSE); g.mediaPaused = !g.mediaPaused; }
                     else { SendMediaKey(VK_MEDIA_NEXT_TRACK); g.mediaProgress = 0.04f; }
