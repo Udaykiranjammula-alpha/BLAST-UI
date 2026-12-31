@@ -1,4 +1,4 @@
-// BLAST UI v4.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
+// BLAST UI v5.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
 // License: MIT (see LICENSE and NOTICE.md).
 // Built from scratch using Win32, Direct3D 11, Direct2D, DirectWrite, DirectComposition,
 // DXGI Desktop Duplication, Core Audio COM, DDC/CI Brightness, WinHTTP Weather,
@@ -90,33 +90,33 @@ struct ThemePalette {
 inline ThemePalette MakeTheme(bool dark) {
     if (dark) {
         return {
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.97f),
-            D2D1::ColorF(0.86f, 0.93f, 1.00f, 0.88f),
-            D2D1::ColorF(0.82f, 0.90f, 0.98f, 0.78f),
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.24f),
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.40f),
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.14f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.98f),
+            D2D1::ColorF(0.88f, 0.94f, 1.00f, 0.90f),
+            D2D1::ColorF(0.84f, 0.91f, 0.99f, 0.84f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.28f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.48f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.16f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.20f),
             D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.18f),
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.19f),
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.95f),
-            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.26f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.96f),
+            D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.28f),
             1.0f, 2.0f, 3.0f, 7.0f, 9.0f,
-            0.34f, 0.56f, 0.42f
+            0.30f, 0.36f, 0.28f
         };
     }
     return {
-        D2D1::ColorF(0.06f, 0.09f, 0.15f, 0.96f),
-        D2D1::ColorF(0.14f, 0.20f, 0.30f, 0.86f),
-        D2D1::ColorF(0.20f, 0.28f, 0.40f, 0.72f),
-        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.68f),
-        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.88f),
+        D2D1::ColorF(0.05f, 0.08f, 0.15f, 0.97f),
+        D2D1::ColorF(0.12f, 0.18f, 0.28f, 0.88f),
+        D2D1::ColorF(0.18f, 0.26f, 0.38f, 0.76f),
+        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.72f),
+        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.92f),
         D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.11f),
-        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.16f),
-        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.18f),
-        D2D1::ColorF(0.04f, 0.42f, 0.96f, 0.95f),
-        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.58f),
+        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.15f),
+        D2D1::ColorF(0.05f, 0.12f, 0.24f, 0.17f),
+        D2D1::ColorF(0.06f, 0.48f, 1.00f, 0.96f),
+        D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.62f),
         1.3f, 4.0f, 4.0f, 6.0f, 9.3f,
-        0.34f, 0.48f, 0.38f
+        0.24f, 0.34f, 0.28f
     };
 }
 
@@ -168,10 +168,26 @@ struct ShellApp {
     std::vector<DockItem> dock;
     std::unordered_map<HWND, ID2D1Bitmap*> liveIconCache;
     std::unordered_map<std::wstring, ID2D1Bitmap*> searchIconCache;
+    std::unordered_map<ID2D1DeviceContext*, ID2D1SolidColorBrush*> solidBrushCache;
     int dockHover = -1;
+    float mediaProgress = 0.38f;
+    bool mediaPaused = false;
     POINT dockMouse{ -1000, -1000 };
     bool dockMouseIn = false;
     int lastDockCount = -1;
+
+    ID2D1SolidColorBrush* GetSolidBrush(ID2D1DeviceContext* dc, D2D1_COLOR_F col) {
+        if (!dc) return nullptr;
+        auto it = solidBrushCache.find(dc);
+        if (it == solidBrushCache.end() || !it->second) {
+            ID2D1SolidColorBrush* br = nullptr;
+            if (FAILED(dc->CreateSolidColorBrush(col, &br))) return nullptr;
+            solidBrushCache[dc] = br;
+            return br;
+        }
+        it->second->SetColor(col);
+        return it->second;
+    }
 
     // Quick Panel interactive state
     bool draggingVol = false;
@@ -274,7 +290,9 @@ struct ShellApp {
             p.runningHwnd = nullptr;
             p.isRunningEntry = false;
             for (const auto& lw : liveWindows) {
-                if (!p.exeMatch.empty() && lw.exeLower == p.exeMatch) {
+                bool match = (!p.exeMatch.empty() && lw.exeLower == p.exeMatch) ||
+                             MatchesPinnedUwpTitle(lw.exeLower, lw.title, p.exeMatch);
+                if (match) {
                     p.isActive = true;
                     if (!p.runningHwnd || lw.focused) p.runningHwnd = lw.hwnd;
                     if (lw.focused) p.isFocused = true;
@@ -309,7 +327,8 @@ struct ShellApp {
             if (added >= 6) break;
             bool covered = false;
             for (const auto& p : pinnedDock) {
-                if (!p.exeMatch.empty() && lw.exeLower == p.exeMatch) { covered = true; break; }
+                if ((!p.exeMatch.empty() && lw.exeLower == p.exeMatch) ||
+                    MatchesPinnedUwpTitle(lw.exeLower, lw.title, p.exeMatch)) { covered = true; break; }
             }
             if (covered) continue;
 
@@ -365,10 +384,10 @@ struct ShellApp {
     void InitWidgetLayout(bool resetPositions = false) {
         int x0 = monX + S(20);
         int y0 = monY + S(50);
-        wClock.w   = S(244); wClock.h   = S(114);
-        wStatus.w  = S(244); wStatus.h  = S(106);
-        wCal.w     = S(244); wCal.h     = S(162);
-        wWeather.w = S(244); wWeather.h = S(92);
+        wClock.w   = S(246); wClock.h   = S(116);
+        wStatus.w  = S(246); wStatus.h  = S(116);
+        wCal.w     = S(246); wCal.h     = S(168);
+        wWeather.w = S(246); wWeather.h = S(98);
 
         wClock.x   = static_cast<float>(x0); wClock.y   = static_cast<float>(y0);
         wStatus.x  = static_cast<float>(x0); wStatus.y  = static_cast<float>(y0 + wClock.h + S(12));
@@ -523,7 +542,7 @@ struct ShellApp {
 
     void ShowShortcuts() {
         MessageBoxW(sMenu.hwnd,
-            L"BLAST UI v4.0 Keyboard & Mouse Shortcuts:\n\n"
+            L"BLAST UI v5.0 Keyboard & Mouse Shortcuts:\n\n"
             L"  Alt + Space              Quick Search & Calculator\n"
             L"  Tab (in Search)          Cycle filter (All / Apps / Actions)\n"
             L"  Ctrl + Alt + T           Toggle Windows Taskbar (with watchdog)\n"
@@ -576,7 +595,7 @@ struct ShellApp {
 
     void ShowAppDropdown(HWND owner, POINT screenPt) {
         HMENU m = CreatePopupMenu();
-        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v4.0...");
+        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v5.0...");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         for (int i = 0; i < 4; ++i)
             AppendMenuW(m, MF_STRING | (presetIdx == i ? MF_CHECKED : 0), CMD_PRESET_0 + i,
@@ -613,33 +632,55 @@ struct ShellApp {
         HMENU m = CreatePopupMenu();
         AppendMenuW(m, MF_STRING, CMD_SHORTCUTS, L"Keyboard Shortcuts...");
         AppendMenuW(m, MF_STRING, CMD_RELOAD, L"Hot-Reload glass.hlsl");
-        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v4.0...");
+        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v5.0...");
         SetForegroundWindow(owner);
         TrackPopupMenu(m, TPM_LEFTALIGN | TPM_TOPALIGN, screenPt.x, screenPt.y, 0, owner, nullptr);
         DestroyMenu(m);
     }
 
-    // ---------- Shared Direct2D Drawing Helpers ----------
+    // ---------- Shared Direct2D Drawing Helpers (Zero-churn cached solid brush!) ----------
     void FillRound(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r, D2D1_COLOR_F col) {
         if (w <= 0 || h <= 0) return;
-        ID2D1SolidColorBrush* br = nullptr;
-        if (SUCCEEDED(dc->CreateSolidColorBrush(col, &br))) {
+        if (auto* br = GetSolidBrush(dc, col)) {
             dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), br);
-            br->Release();
         }
     }
     void StrokeRound(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r, D2D1_COLOR_F col, float sw = 1.0f) {
         if (w <= 0 || h <= 0) return;
-        ID2D1SolidColorBrush* br = nullptr;
-        if (SUCCEEDED(dc->CreateSolidColorBrush(col, &br))) {
+        if (auto* br = GetSolidBrush(dc, col)) {
             dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), br, sw);
-            br->Release();
+        }
+    }
+    // Signature directional Liquid Glass rim: bright top-left specular, translucent mid, ice-cyan/violet caustic bottom-right!
+    void StrokeGlassRim(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r, float sw = 1.25f, bool strong = false) {
+        if (w <= 0 || h <= 0) return;
+        float topA = darkMode ? (strong ? 0.72f : 0.56f) : (strong ? 0.96f : 0.88f);
+        float midA = darkMode ? 0.14f : 0.34f;
+        float botA = darkMode ? (strong ? 0.44f : 0.34f) : (strong ? 0.70f : 0.56f);
+        D2D1_GRADIENT_STOP stops[4] = {
+            { 0.00f, D2D1::ColorF(1.00f, 1.00f, 1.00f, topA) },
+            { 0.36f, D2D1::ColorF(0.92f, 0.96f, 1.00f, midA) },
+            { 0.70f, D2D1::ColorF(0.68f, 0.88f, 1.00f, midA * 1.15f) },
+            { 1.00f, darkMode ? D2D1::ColorF(0.76f, 0.90f, 1.00f, botA)
+                              : D2D1::ColorF(1.00f, 1.00f, 1.00f, botA) }
+        };
+        ID2D1GradientStopCollection* gsc = nullptr;
+        if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 4, &gsc))) {
+            ID2D1LinearGradientBrush* lg = nullptr;
+            if (SUCCEEDED(dc->CreateLinearGradientBrush(
+                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(x, y), D2D1::Point2F(x + w, y + h)),
+                    gsc, &lg))) {
+                dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), lg, sw);
+                lg->Release();
+            }
+            gsc->Release();
         }
     }
     void FillSpecularTop(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r, float topAlpha = 0.22f) {
+        if (w <= 0 || h <= 0) return;
         D2D1_GRADIENT_STOP stops[3] = {
             { 0.0f, D2D1::ColorF(1, 1, 1, topAlpha) },
-            { 0.35f, D2D1::ColorF(1, 1, 1, topAlpha * 0.25f) },
+            { 0.32f, D2D1::ColorF(1, 1, 1, topAlpha * 0.22f) },
             { 1.0f, D2D1::ColorF(1, 1, 1, 0.0f) }
         };
         ID2D1GradientStopCollection* gsc = nullptr;
@@ -655,14 +696,15 @@ struct ShellApp {
         }
     }
     void FillGradientBar(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r,
-                         D2D1_COLOR_F c0, D2D1_COLOR_F c1) {
+                         D2D1_COLOR_F c0, D2D1_COLOR_F c1, bool diag = false) {
         if (w <= 0 || h <= 0) return;
         D2D1_GRADIENT_STOP stops[2] = { { 0.0f, c0 }, { 1.0f, c1 } };
         ID2D1GradientStopCollection* gsc = nullptr;
         if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, &gsc))) {
             ID2D1LinearGradientBrush* lg = nullptr;
+            D2D1_POINT_2F p1 = diag ? D2D1::Point2F(x + w, y + h) : D2D1::Point2F(x + w, y);
             if (SUCCEEDED(dc->CreateLinearGradientBrush(
-                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(x, y), D2D1::Point2F(x + w, y)),
+                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(x, y), p1),
                     gsc, &lg))) {
                 dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), lg);
                 lg->Release();
@@ -670,13 +712,25 @@ struct ShellApp {
             gsc->Release();
         }
     }
+    void FillRadialGlow(ID2D1DeviceContext* dc, float cx, float cy, float rx, float ry, D2D1_COLOR_F c0, D2D1_COLOR_F c1) {
+        D2D1_GRADIENT_STOP stops[2] = { { 0.0f, c0 }, { 1.0f, c1 } };
+        ID2D1GradientStopCollection* gsc = nullptr;
+        if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, &gsc))) {
+            ID2D1RadialGradientBrush* rg = nullptr;
+            if (SUCCEEDED(dc->CreateRadialGradientBrush(
+                    D2D1::RadialGradientBrushProperties(D2D1::Point2F(cx, cy), D2D1::Point2F(0, 0), rx, ry),
+                    gsc, &rg))) {
+                dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rx, ry), rg);
+                rg->Release();
+            }
+            gsc->Release();
+        }
+    }
     void DrawTxt(ID2D1DeviceContext* dc, const std::wstring& s, IDWriteTextFormat* fmt,
                  float x, float y, float w, float h, D2D1_COLOR_F col) {
         if (!fmt || s.empty()) return;
-        ID2D1SolidColorBrush* br = nullptr;
-        if (SUCCEEDED(dc->CreateSolidColorBrush(col, &br))) {
+        if (auto* br = GetSolidBrush(dc, col)) {
             dc->DrawTextW(s.c_str(), static_cast<UINT32>(s.size()), fmt, D2D1::RectF(x, y, x + w, y + h), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            br->Release();
         }
     }
     void DrawTxtCentered(ID2D1DeviceContext* dc, const std::wstring& s, IDWriteTextFormat* fmt,
@@ -687,118 +741,261 @@ struct ShellApp {
         DrawTxt(dc, s, fmt, x, y, w, h, col);
         fmt->SetTextAlignment(prev);
     }
+    void DrawKeycap(ID2D1DeviceContext* dc, const std::wstring& txt, float x, float y, float w, float h, const ThemePalette& th) {
+        FillRound(dc, x, y, w, h, 4.5f * dpr, D2D1::ColorF(darkMode ? 1.f : 0.06f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.28f, darkMode ? 0.16f : 0.12f));
+        StrokeRound(dc, x + 0.5f, y + 0.5f, w - 1.f, h - 1.f, 4.5f * dpr, th.rim, 0.8f);
+        DrawTxtCentered(dc, txt, gfx.fKey, x, y, w, h, th.textPrimary);
+    }
+    void DrawBatteryGlyph(ID2D1DeviceContext* dc, float x, float y, int pct, bool charging, const ThemePalette& th) {
+        float bw = 20.f * dpr, bh = 10.5f * dpr;
+        StrokeRound(dc, x, y, bw, bh, 2.8f * dpr, th.textSecondary, 1.15f);
+        // Terminal nub
+        FillRound(dc, x + bw + 1.f * dpr, y + 3.f * dpr, 2.0f * dpr, 4.5f * dpr, 1.0f * dpr, th.textSecondary);
+        int p = ClampBatteryPct(pct);
+        float maxFw = bw - 4.0f * dpr;
+        float fw = std::max(2.0f * dpr, maxFw * (static_cast<float>(p) / 100.0f));
+        D2D1_COLOR_F fcol = charging ? D2D1::ColorF(0.24f, 0.90f, 0.54f, 0.98f)
+                          : (p <= 20) ? D2D1::ColorF(1.00f, 0.34f, 0.34f, 0.98f)
+                          : (p <= 40) ? D2D1::ColorF(1.00f, 0.78f, 0.24f, 0.98f)
+                                      : th.textPrimary;
+        FillRound(dc, x + 2.0f * dpr, y + 2.0f * dpr, fw, bh - 4.0f * dpr, 1.4f * dpr, fcol);
+    }
+    void DrawArcGauge(ID2D1DeviceContext* dc, float cx, float cy, float rad, float sw,
+                      int pct, D2D1_COLOR_F c0, D2D1_COLOR_F c1,
+                      const std::wstring& valStr, const std::wstring& lblStr, const ThemePalette& th) {
+        // Track ring
+        if (auto* tbr = GetSolidBrush(dc, th.trackBg)) {
+            dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad, rad), tbr, sw);
+        }
+        float sweep = GaugeSweepDeg(pct);
+        if (sweep > 1.0f && gfx.d2dFactory) {
+            constexpr float kPi = 3.14159265f;
+            float a0 = -kPi * 0.5f;
+            float a1 = a0 + sweep * (kPi / 180.0f);
+            D2D1_POINT_2F p0{ cx + rad * cosf(a0), cy + rad * sinf(a0) };
+            D2D1_POINT_2F p1{ cx + rad * cosf(a1), cy + rad * sinf(a1) };
+            ID2D1PathGeometry* geo = nullptr;
+            if (SUCCEEDED(gfx.d2dFactory->CreatePathGeometry(&geo))) {
+                ID2D1GeometrySink* sink = nullptr;
+                if (SUCCEEDED(geo->Open(&sink))) {
+                    sink->BeginFigure(p0, D2D1_FIGURE_BEGIN_HOLLOW);
+                    D2D1_ARC_SIZE arcSz = sweep > 180.0f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL;
+                    sink->AddArc(D2D1::ArcSegment(p1, D2D1::SizeF(rad, rad), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, arcSz));
+                    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+                    sink->Close();
+                    sink->Release();
+                    D2D1_GRADIENT_STOP stops[2] = { { 0.0f, c0 }, { 1.0f, c1 } };
+                    ID2D1GradientStopCollection* gsc = nullptr;
+                    if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, &gsc))) {
+                        ID2D1LinearGradientBrush* lg = nullptr;
+                        if (SUCCEEDED(dc->CreateLinearGradientBrush(
+                                D2D1::LinearGradientBrushProperties(D2D1::Point2F(cx - rad, cy - rad), D2D1::Point2F(cx + rad, cy + rad)),
+                                gsc, &lg))) {
+                            dc->DrawGeometry(geo, lg, sw, gfx.roundCap);
+                            lg->Release();
+                        }
+                        gsc->Release();
+                    }
+                }
+                geo->Release();
+            }
+        }
+        DrawTxtCentered(dc, valStr, gfx.fStatNum, cx - rad, cy - 10 * dpr, rad * 2.f, 20 * dpr, th.textPrimary);
+        DrawTxtCentered(dc, lblStr, gfx.fMicro, cx - rad - 8 * dpr, cy + rad + 5 * dpr, (rad + 8 * dpr) * 2.f, 14 * dpr, th.textMuted);
+    }
 
     void DrawDockIconOrBadge(ID2D1DeviceContext* dc, const DockItem& it, float ix, float iy, float sz) {
+        // Subtle grounded ambient shadow underneath every dock icon
+        FillRadialGlow(dc, ix + sz * 0.5f, iy + sz * 0.94f, sz * 0.42f, sz * 0.10f,
+                       D2D1::ColorF(0, 0, 0, darkMode ? 0.36f : 0.22f), D2D1::ColorF(0, 0, 0, 0.0f));
         if (it.bmp) {
             if (it.isRunningEntry && gfx.d2dFactory) {
-                float pad = sz * 0.06f, bs = sz * 0.88f, r = sz * 0.22f;
+                float pad = sz * 0.05f, bs = sz * 0.90f, r = sz * 0.23f;
                 ID2D1RoundedRectangleGeometry* clip = nullptr;
                 if (SUCCEEDED(gfx.d2dFactory->CreateRoundedRectangleGeometry(
                         D2D1::RoundedRect(D2D1::RectF(ix + pad, iy + pad, ix + pad + bs, iy + pad + bs), r, r), &clip))) {
+                    FillRound(dc, ix + pad, iy + pad, bs, bs, r, D2D1::ColorF(0.10f, 0.14f, 0.22f, 0.65f));
                     dc->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), clip), nullptr);
-                    dc->DrawBitmap(it.bmp, D2D1::RectF(ix + pad, iy + pad, ix + pad + bs, iy + pad + bs));
+                    dc->DrawBitmap(it.bmp, D2D1::RectF(ix + pad + sz * 0.06f, iy + pad + sz * 0.06f, ix + pad + bs - sz * 0.06f, iy + pad + bs - sz * 0.06f));
                     dc->PopLayer();
                     clip->Release();
-                    StrokeRound(dc, ix + pad, iy + pad, bs, bs, r, D2D1::ColorF(1, 1, 1, 0.28f), 1.0f);
+                    FillSpecularTop(dc, ix + pad + 1.f, iy + pad + 1.f, bs - 2.f, bs * 0.42f, r, 0.24f);
+                    StrokeGlassRim(dc, ix + pad + 0.5f, iy + pad + 0.5f, bs - 1.f, bs - 1.f, r, 1.0f, false);
                     return;
                 }
             }
             dc->DrawBitmap(it.bmp, D2D1::RectF(ix, iy, ix + sz, iy + sz));
             return;
         }
-        D2D1_COLOR_F c0 = D2D1::ColorF(0.18f, 0.50f, 0.94f, 0.96f);
-        D2D1_COLOR_F c1 = D2D1::ColorF(0.08f, 0.34f, 0.80f, 0.96f);
-        const wchar_t* glyph = L"\uE71D";
+        float pad = sz * 0.05f, bs = sz * 0.90f, r = sz * 0.24f;
+        float bx = ix + pad, by = iy + pad;
+        float cx = bx + bs * 0.5f, cy = by + bs * 0.5f;
+
         if (it.iconPath == L"#stock:settings") {
-            c0 = D2D1::ColorF(0.38f, 0.44f, 0.54f, 0.96f);
-            c1 = D2D1::ColorF(0.20f, 0.24f, 0.32f, 0.96f);
-            glyph = L"\uE713";
-        } else if (it.iconPath == L"#stock:search") {
-            c0 = D2D1::ColorF(0.12f, 0.62f, 1.00f, 0.96f);
-            c1 = D2D1::ColorF(0.04f, 0.38f, 0.90f, 0.96f);
-            glyph = L"\uE721";
-        } else if (it.iconPath == L"#stock:panel") {
-            c0 = D2D1::ColorF(0.56f, 0.36f, 0.98f, 0.96f);
-            c1 = D2D1::ColorF(0.30f, 0.20f, 0.78f, 0.96f);
-            glyph = L"\uE9E9";
+            // Anodized brushed-aluminum macOS-style Settings squircle
+            FillGradientBar(dc, bx, by, bs, bs, r,
+                            D2D1::ColorF(0.56f, 0.62f, 0.70f, 0.98f), D2D1::ColorF(0.24f, 0.28f, 0.36f, 0.98f), true);
+            FillRadialGlow(dc, cx, cy * 0.99f, bs * 0.46f, bs * 0.46f,
+                           D2D1::ColorF(0.86f, 0.90f, 0.96f, 0.22f), D2D1::ColorF(0.10f, 0.12f, 0.16f, 0.0f));
+            FillSpecularTop(dc, bx + 1.f, by + 1.f, bs - 2.f, bs * 0.48f, r, 0.36f);
+            // Recessed gear backing ring
+            if (auto* br = GetSolidBrush(dc, D2D1::ColorF(0.12f, 0.15f, 0.20f, 0.52f))) {
+                dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), bs * 0.34f, bs * 0.34f), br);
+            }
+            if (auto* br = GetSolidBrush(dc, D2D1::ColorF(0.92f, 0.95f, 0.99f, 0.96f))) {
+                for (int t = 0; t < 8; ++t) {
+                    float a = t * (3.14159265f / 4.0f);
+                    float tx = cx + cosf(a) * bs * 0.26f;
+                    float ty = cy + sinf(a) * bs * 0.26f;
+                    dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(tx, ty), bs * 0.075f, bs * 0.075f), br);
+                }
+                dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), bs * 0.24f, bs * 0.24f), br);
+            }
+            if (auto* br = GetSolidBrush(dc, D2D1::ColorF(0.18f, 0.22f, 0.29f, 0.98f))) {
+                dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), bs * 0.115f, bs * 0.115f), br);
+            }
+            if (auto* br = GetSolidBrush(dc, D2D1::ColorF(0.82f, 0.88f, 0.96f, 0.34f))) {
+                dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), bs * 0.115f, bs * 0.115f), br, 1.0f);
+            }
+            StrokeGlassRim(dc, bx + 0.5f, by + 0.5f, bs - 1.f, bs - 1.f, r, 1.2f, true);
+            return;
         }
-        float pad = sz * 0.06f, bs = sz * 0.88f, r = sz * 0.24f;
-        FillGradientBar(dc, ix + pad, iy + pad, bs, bs, r, c0, c1);
-        FillSpecularTop(dc, ix + pad + 1.f, iy + pad + 1.f, bs - 2.f, bs * 0.55f, r, 0.32f);
-        StrokeRound(dc, ix + pad, iy + pad, bs, bs, r, D2D1::ColorF(1, 1, 1, 0.42f), 1.2f);
-        IDWriteTextFormat* f = nullptr;
-        if (gfx.dwrite && SUCCEEDED(gfx.dwrite->CreateTextFormat(L"Segoe MDL2 Assets", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, sz * 0.44f, L"en-us", &f))) {
-            f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-            f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            DrawTxt(dc, glyph, f, ix, iy, sz, sz, D2D1::ColorF(1, 1, 1, 0.98f));
-            f->Release();
+        if (it.iconPath == L"#stock:search") {
+            // Sapphire liquid-glass Spotlight squircle with chrome magnifier + glass lens sheen
+            FillGradientBar(dc, bx, by, bs, bs, r,
+                            D2D1::ColorF(0.14f, 0.68f, 1.00f, 0.98f), D2D1::ColorF(0.05f, 0.32f, 0.88f, 0.98f), true);
+            FillRadialGlow(dc, cx - bs * 0.10f, cy - bs * 0.10f, bs * 0.44f, bs * 0.44f,
+                           D2D1::ColorF(0.56f, 0.92f, 1.00f, 0.45f), D2D1::ColorF(0.05f, 0.32f, 0.88f, 0.0f));
+            FillSpecularTop(dc, bx + 1.f, by + 1.f, bs - 2.f, bs * 0.50f, r, 0.38f);
+            float lx = cx - bs * 0.07f, ly = cy - bs * 0.07f, lr = bs * 0.20f;
+            if (auto* lbr = GetSolidBrush(dc, D2D1::ColorF(1, 1, 1, 0.18f))) {
+                dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(lx, ly), lr, lr), lbr);
+            }
+            if (auto* br = GetSolidBrush(dc, D2D1::ColorF(1, 1, 1, 0.98f))) {
+                dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(lx, ly), lr, lr), br, bs * 0.072f);
+                dc->DrawLine(D2D1::Point2F(lx + lr * 0.72f, ly + lr * 0.72f),
+                             D2D1::Point2F(cx + bs * 0.28f, cy + bs * 0.28f), br, bs * 0.088f, gfx.roundCap);
+            }
+            // Tiny glass reflection dot inside lens
+            if (auto* gbr = GetSolidBrush(dc, D2D1::ColorF(1, 1, 1, 0.72f))) {
+                dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(lx - lr * 0.34f, ly - lr * 0.34f), lr * 0.19f, lr * 0.14f), gbr);
+            }
+            StrokeGlassRim(dc, bx + 0.5f, by + 0.5f, bs - 1.f, bs - 1.f, r, 1.2f, true);
+            return;
         }
+        if (it.iconPath == L"#stock:panel") {
+            // Iconic macOS Control Center squircle with two authentic mini toggle switches!
+            FillGradientBar(dc, bx, by, bs, bs, r,
+                            D2D1::ColorF(0.46f, 0.32f, 0.98f, 0.98f), D2D1::ColorF(0.22f, 0.14f, 0.66f, 0.98f), true);
+            FillRadialGlow(dc, cx - bs * 0.15f, cy - bs * 0.20f, bs * 0.48f, bs * 0.48f,
+                           D2D1::ColorF(0.76f, 0.60f, 1.00f, 0.36f), D2D1::ColorF(0.22f, 0.14f, 0.66f, 0.0f));
+            FillSpecularTop(dc, bx + 1.f, by + 1.f, bs - 2.f, bs * 0.48f, r, 0.34f);
+            float tw = bs * 0.62f, th = bs * 0.24f, tx = cx - tw * 0.5f;
+            float t1y = cy - th - bs * 0.045f, t2y = cy + bs * 0.045f;
+            // Top switch: ON (bright white glass capsule, thumb on right)
+            FillRound(dc, tx, t1y, tw, th, th * 0.5f, D2D1::ColorF(1, 1, 1, 0.32f));
+            StrokeRound(dc, tx + 0.5f, t1y + 0.5f, tw - 1.f, th - 1.f, th * 0.5f, D2D1::ColorF(1, 1, 1, 0.54f), 0.9f);
+            float kr = th - bs * 0.06f;
+            FillRound(dc, tx + tw - kr - bs * 0.03f, t1y + bs * 0.03f, kr, kr, kr * 0.5f, D2D1::ColorF(1, 1, 1, 0.98f));
+            // Bottom switch: OFF (dimmed track, thumb on left)
+            FillRound(dc, tx, t2y, tw, th, th * 0.5f, D2D1::ColorF(1, 1, 1, 0.18f));
+            StrokeRound(dc, tx + 0.5f, t2y + 0.5f, tw - 1.f, th - 1.f, th * 0.5f, D2D1::ColorF(1, 1, 1, 0.36f), 0.9f);
+            FillRound(dc, tx + bs * 0.03f, t2y + bs * 0.03f, kr, kr, kr * 0.5f, D2D1::ColorF(1, 1, 1, 0.92f));
+            StrokeGlassRim(dc, bx + 0.5f, by + 0.5f, bs - 1.f, bs - 1.f, r, 1.2f, true);
+            return;
+        }
+        // Fallback generic glossy squircle
+        FillGradientBar(dc, bx, by, bs, bs, r,
+                        D2D1::ColorF(0.18f, 0.50f, 0.94f, 0.96f), D2D1::ColorF(0.08f, 0.34f, 0.80f, 0.96f), true);
+        FillSpecularTop(dc, bx + 1.f, by + 1.f, bs - 2.f, bs * 0.50f, r, 0.32f);
+        StrokeGlassRim(dc, bx + 0.5f, by + 0.5f, bs - 1.f, bs - 1.f, r, 1.2f, true);
+        DrawTxtCentered(dc, L"\uE71D", gfx.fIcon, ix, iy, sz, sz, D2D1::ColorF(1, 1, 1, 0.98f));
     }
 
-    // ---------- Shared Menu Bar Geometry (used by render & hit-test) ----------
+    // ---------- Shared Menu Bar Geometry (right-to-left anchored so zero overlap at any DPI!) ----------
     struct MenuSlot { float x, w; };
     void GetMenuSlots(float W, MenuSlot slots[8]) const {
         float px = 10.f * dpr;
         float txW = std::clamp(gfx.MeasureTextWidth(activeTitle, gfx.fMenuBold, 160.f * dpr) + 18.f * dpr, 76.f * dpr, 160.f * dpr);
-        slots[0] = { px + 8.f * dpr, 32.f * dpr + txW }; // App monogram + active title
+        slots[0] = { px + 8.f * dpr, 32.f * dpr + txW }; // App mark + active title
         float cx = slots[0].x + slots[0].w + 6.f * dpr;
         slots[1] = { cx, 58.f * dpr }; cx += 60.f * dpr; // Search
-        slots[2] = { cx, 50.f * dpr }; cx += 52.f * dpr; // Panel
+        slots[2] = { cx, 52.f * dpr }; cx += 54.f * dpr; // Panel
         slots[3] = { cx, 64.f * dpr }; cx += 66.f * dpr; // Widgets
         slots[4] = { cx, 46.f * dpr };                   // Help
-        slots[5] = { W - 306.f * dpr, 28.f * dpr };      // Search icon
-        slots[6] = { W - 276.f * dpr, 28.f * dpr };      // Volume icon
-        slots[7] = { W - 246.f * dpr, 28.f * dpr };      // Wi-Fi icon
+        // Right side anchored backwards from clock edge (W - 22)
+        float rightEdge = W - 22.f * dpr;
+        float clkW = 136.f * dpr;
+        float batW = (stats.batteryPct >= 0) ? 62.f * dpr : 0.f;
+        float iconAnchor = rightEdge - clkW - 12.f * dpr - batW - 8.f * dpr;
+        slots[7] = { iconAnchor - 26.f * dpr, 26.f * dpr };      // Wi-Fi
+        slots[6] = { iconAnchor - 54.f * dpr, 26.f * dpr };      // Volume
+        slots[5] = { iconAnchor - 82.f * dpr, 26.f * dpr };      // Search icon
     }
 
     // ---------- 1. Render Top Liquid-Glass Menu Bar ----------
     void RenderMenuBarContent(GlassSurface& s, ID2D1DeviceContext* dc, float px, float py, float pw, float ph, float W) {
         auto th = T();
-        FillSpecularTop(dc, px + 1.f, py + 1.f, pw - 2.f, ph * 0.55f, 14.f * dpr, darkMode ? 0.14f : 0.40f);
-        StrokeRound(dc, px + 0.5f, py + 0.5f, pw - 1.f, ph - 1.f, 14.f * dpr, th.rim, 1.0f);
+        FillSpecularTop(dc, px + 1.f, py + 1.f, pw - 2.f, ph * 0.58f, 15.f * dpr, darkMode ? 0.16f : 0.44f);
+        StrokeGlassRim(dc, px + 0.5f, py + 0.5f, pw - 1.f, ph - 1.f, 15.f * dpr, 1.15f, false);
 
         MenuSlot slots[8]{};
         GetMenuSlots(W, slots);
 
-        // Hover pills
+        // Hover & active pills
         for (int i = 0; i < 8; ++i) {
-            if (menuHoverAnim[i] > 0.01f) {
+            float amt = menuHoverAnim[i];
+            if (i == 1 && showSearch) amt = std::max(amt, 0.90f);
+            if (i == 2 && showPanel)  amt = std::max(amt, 0.90f);
+            if (amt > 0.01f) {
                 D2D1_COLOR_F hp = th.hoverPill;
-                hp.a *= menuHoverAnim[i];
-                FillRound(dc, slots[i].x, py + 3.f * dpr, slots[i].w, ph - 6.f * dpr, 8.f * dpr, hp);
+                hp.a *= amt;
+                FillRound(dc, slots[i].x, py + 3.5f * dpr, slots[i].w, ph - 7.f * dpr, 8.f * dpr, hp);
+                if ((i == 1 && showSearch) || (i == 2 && showPanel) || amt > 0.65f) {
+                    StrokeRound(dc, slots[i].x + 0.5f, py + 4.f * dpr, slots[i].w - 1.f, ph - 8.f * dpr, 8.f * dpr, th.rim, 0.8f);
+                }
             }
         }
 
-        // Left: Monogram + Active App + Menu links
-        FillGradientBar(dc, px + 11 * dpr, py + 5 * dpr, 20 * dpr, 20 * dpr, 6 * dpr,
-                        D2D1::ColorF(0.10f, 0.56f, 1.00f, 0.96f), D2D1::ColorF(0.06f, 0.36f, 0.90f, 0.96f));
-        DrawTxtCentered(dc, L"B", gfx.fMenuBold, px + 11 * dpr, py + 5 * dpr, 20 * dpr, 20 * dpr, D2D1::ColorF(1, 1, 1, 1));
-        DrawTxt(dc, activeTitle, gfx.fMenuBold, px + 38 * dpr, py, slots[0].w - 30.f * dpr, ph, th.textPrimary);
+        // Left: Glossy squircle BLAST UI mark + Active App + Menu links
+        float mx = px + 11 * dpr, my = py + 4.5f * dpr, ms = 21 * dpr;
+        FillGradientBar(dc, mx, my, ms, ms, 6.5f * dpr,
+                        D2D1::ColorF(0.16f, 0.72f, 1.00f, 0.98f), D2D1::ColorF(0.24f, 0.34f, 0.98f, 0.98f), true);
+        FillSpecularTop(dc, mx + 1, my + 1, ms - 2, ms * 0.5f, 6.f * dpr, 0.36f);
+        StrokeGlassRim(dc, mx + 0.5f, my + 0.5f, ms - 1, ms - 1, 6.5f * dpr, 0.9f, false);
+        DrawTxtCentered(dc, L"B", gfx.fMenuBold, mx, my, ms, ms, D2D1::ColorF(1, 1, 1, 1));
+        DrawTxt(dc, activeTitle, gfx.fMenuBold, px + 39 * dpr, py, slots[0].w - 30.f * dpr, ph, th.textPrimary);
 
         DrawTxtCentered(dc, L"Search",  gfx.fMenu, slots[1].x, py, slots[1].w, ph, th.textSecondary);
         DrawTxtCentered(dc, L"Panel",   gfx.fMenu, slots[2].x, py, slots[2].w, ph, th.textSecondary);
         DrawTxtCentered(dc, L"Widgets", gfx.fMenu, slots[3].x, py, slots[3].w, ph, th.textSecondary);
         DrawTxtCentered(dc, L"Help",    gfx.fMenu, slots[4].x, py, slots[4].w, ph, th.textSecondary);
 
-        // Right: Quiet indicator + icons + Battery + Clock
+        // Right: Quiet indicator + icons + Battery glyph & % + subtle divider + Clock
         SYSTEMTIME st{}; GetLocalTime(&st);
         const wchar_t* days[] = { L"Sun",L"Mon",L"Tue",L"Wed",L"Thu",L"Fri",L"Sat" };
         const wchar_t* mons[] = { L"",L"Jan",L"Feb",L"Mar",L"Apr",L"May",L"Jun",L"Jul",L"Aug",L"Sep",L"Oct",L"Nov",L"Dec" };
         wchar_t clk[64]{};
         swprintf_s(clk, L"%s %s %d  %02d:%02d", days[st.wDayOfWeek], mons[st.wMonth], st.wDay, st.wHour, st.wMinute);
-        DrawTxt(dc, clk, gfx.fMenuBold, W - 166 * dpr, py, 148 * dpr, ph, th.textPrimary);
+        float rightEdge = W - 22.f * dpr;
+        float clkX = rightEdge - 136.f * dpr;
+        DrawTxt(dc, clk, gfx.fMenuBold, clkX, py, 136.f * dpr, ph, th.textPrimary);
+
+        // Subtle vertical divider before clock
+        FillRound(dc, clkX - 8.f * dpr, py + 7.f * dpr, 1.0f * dpr, ph - 14.f * dpr, 0.5f, th.divider);
 
         if (stats.batteryPct >= 0) {
+            float bx = clkX - 68.f * dpr;
+            DrawBatteryGlyph(dc, bx, py + (ph - 10.5f * dpr) * 0.5f, stats.batteryPct, stats.charging, th);
             wchar_t bat[32]{}; swprintf_s(bat, L"%d%%", stats.batteryPct);
-            DrawTxt(dc, bat, gfx.fSmall, W - 210 * dpr, py, 42 * dpr, ph, th.textSecondary);
+            DrawTxt(dc, bat, gfx.fSmall, bx + 25.f * dpr, py, 34.f * dpr, ph, th.textSecondary);
         }
         DrawTxt(dc, L"\uE721", gfx.fIconSm, slots[5].x, py, slots[5].w, ph, th.textPrimary);
         DrawTxt(dc, muted ? L"\uE74F" : L"\uE767", gfx.fIconSm, slots[6].x, py, slots[6].w, ph, th.textPrimary);
         DrawTxt(dc, wifiOnline ? L"\uE701" : L"\uE871", gfx.fIconSm, slots[7].x, py, slots[7].w, ph,
-                wifiOnline ? th.textPrimary : D2D1::ColorF(1.0f, 0.45f, 0.38f, 0.92f));
+                wifiOnline ? th.textPrimary : D2D1::ColorF(1.0f, 0.45f, 0.38f, 0.94f));
         if (quietMode) {
-            DrawTxt(dc, L"\uE708", gfx.fIconSm, W - 332 * dpr, py, 24 * dpr, ph, D2D1::ColorF(0.66f, 0.56f, 1.0f, 0.96f));
+            DrawTxt(dc, L"\uE708", gfx.fIconSm, slots[5].x - 26.f * dpr, py, 24.f * dpr, ph, D2D1::ColorF(0.68f, 0.56f, 1.0f, 0.98f));
         }
         (void)s;
     }
@@ -853,8 +1050,8 @@ struct ShellApp {
         float baseIcon = 48.f * dpr;
 
         gfx.BeginGlassPass(s);
-        gfx.DrawGlassRect(s, dockX, dockY, dockW, dockH, 22.f, ox, oy, dpr, P(), 0.99f,
-                          darkMode ? 0.08f : 0.14f, 8.f, 0, 0, 0, th.dockKit, 0.72f, 0.28f, 6.0f);
+        gfx.DrawGlassRect(s, dockX, dockY, dockW, dockH, 24.f, ox, oy, dpr, P(), 0.99f,
+                          darkMode ? 0.06f : 0.14f, 10.f, 0, 0, 0, th.dockKit, 0.54f, 0.30f, 7.0f);
 
         // Hover tooltip pill using shader/glass.hlsl speech bubble (shape = 3.0)!
         float tipX = 0, tipY = 0, tipW = 0, tipH = 26.f * dpr;
@@ -862,22 +1059,22 @@ struct ShellApp {
             const auto& hi = dock[dockHover];
             float cx = centers[dockHover];
             float sz = baseIcon * hi.scale;
-            float iy = dockY + dockH - 12.f * dpr - sz - hi.bounce * dpr;
+            float iy = dockY + dockH - 16.f * dpr - sz - hi.bounce * dpr;
             tipW = std::max(64.f * dpr, gfx.MeasureTextWidth(hi.label, gfx.fSmall, 180.f * dpr) + 24.f * dpr);
             tipX = std::clamp(cx - tipW * 0.5f, 8.f * dpr, W - tipW - 8.f * dpr);
             tipY = std::max(4.f * dpr, iy - tipH - 14.f * dpr);
             float tailOff = (cx - (tipX + tipW * 0.5f)) / dpr;
             gfx.DrawGlassRect(s, tipX, tipY, tipW, tipH, 12.f, ox, oy, dpr, P(), 0.99f,
-                              darkMode ? 0.12f : 0.22f, 10.f, 0, 0, 0, th.bubbleKit, 0.78f,
-                              0.22f, 3.0f, 3.0f, tailOff, 6.0f, 1.0f);
+                              darkMode ? 0.12f : 0.22f, 10.f, 0, 0, 0, th.bubbleKit, 0.72f,
+                              0.24f, 3.0f, 3.0f, tailOff, 6.0f, 1.0f);
         }
         gfx.EndGlassPass();
 
         auto* dc = s.d2dCtx;
         dc->SetTarget(s.d2dTarget);
         dc->BeginDraw();
-        FillSpecularTop(dc, dockX + 1.f, dockY + 1.f, dockW - 2.f, dockH * 0.45f, 22.f * dpr, darkMode ? 0.14f : 0.36f);
-        StrokeRound(dc, dockX + 0.5f, dockY + 0.5f, dockW - 1.f, dockH - 1.f, 22.f * dpr, th.rim, 1.2f);
+        FillSpecularTop(dc, dockX + 1.f, dockY + 1.f, dockW - 2.f, dockH * 0.48f, 24.f * dpr, darkMode ? 0.18f : 0.44f);
+        StrokeGlassRim(dc, dockX + 0.5f, dockY + 0.5f, dockW - 1.f, dockH - 1.f, 24.f * dpr, 1.35f, true);
 
         // Divider between pinned apps and live running windows
         if (hasDiv && pinCount > 0 && pinCount < n) {
@@ -889,25 +1086,26 @@ struct ShellApp {
             const auto& it = dock[i];
             float cx = centers[i];
             float sz = baseIcon * it.scale;
+            float lift = (it.scale - 1.0f) * 18.f * dpr;
             float ix = cx - sz * 0.5f;
-            float iy = dockY + dockH - 13.f * dpr - sz - it.bounce * dpr;
+            float iy = dockY + dockH - 15.f * dpr - sz - lift - it.bounce * dpr;
 
             DrawDockIconOrBadge(dc, it, ix, iy, sz);
 
-            // Active / focused indicator pill dot
+            // Active / focused indicator pill dot (clean clearance below icons!)
             if (it.isActive || it.isFocused || i == dockHover) {
                 float dotW = it.isFocused ? 14.f * dpr : 5.f * dpr;
-                float dotH = 4.5f * dpr;
+                float dotH = 4.2f * dpr;
                 D2D1_COLOR_F dcCol = it.isFocused
-                    ? D2D1::ColorF(0.32f, 0.76f, 1.0f, 1.0f)
-                    : (darkMode ? D2D1::ColorF(1, 1, 1, i == dockHover ? 0.96f : 0.72f)
-                                : D2D1::ColorF(0.08f, 0.18f, 0.36f, i == dockHover ? 0.96f : 0.65f));
-                FillRound(dc, cx - dotW * 0.5f, dockY + dockH - 7.5f * dpr, dotW, dotH, 2.25f * dpr, dcCol);
+                    ? D2D1::ColorF(0.36f, 0.80f, 1.0f, 1.0f)
+                    : (darkMode ? D2D1::ColorF(1, 1, 1, i == dockHover ? 0.96f : 0.76f)
+                                : D2D1::ColorF(0.06f, 0.22f, 0.48f, i == dockHover ? 0.96f : 0.72f));
+                FillRound(dc, cx - dotW * 0.5f, dockY + dockH - 8.f * dpr, dotW, dotH, 2.1f * dpr, dcCol);
             }
         }
 
         if (dockHover >= 0 && dockHover < n) {
-            StrokeRound(dc, tipX + 0.5f, tipY + 0.5f, tipW - 1.f, tipH - 1.f, 12.f * dpr, th.rim, 1.0f);
+            StrokeGlassRim(dc, tipX + 0.5f, tipY + 0.5f, tipW - 1.f, tipH - 1.f, 12.f * dpr, 1.0f, false);
             DrawTxtCentered(dc, dock[dockHover].label, gfx.fSmall, tipX, tipY, tipW, tipH, th.textPrimary);
         }
 
@@ -920,66 +1118,99 @@ struct ShellApp {
     void DrawWidgetShell(GlassSurface& s, float ox, float oy, float pad, float cw, float ch, float hoverGlow) {
         auto th = T();
         gfx.BeginGlassPass(s);
-        gfx.DrawGlassRect(s, pad, pad, cw, ch, 22.f, ox, oy, dpr, P(), 0.98f,
-                          darkMode ? 0.22f : 0.20f, 14.f, hoverGlow * 0.18f, 0, 0,
-                          th.panelKit, th.panelStrength, 0.26f, 5.0f);
+        gfx.DrawGlassRect(s, pad, pad, cw, ch, 24.f, ox, oy, dpr, P(), 0.98f,
+                          darkMode ? 0.14f : 0.18f, 14.f, hoverGlow * 0.22f, 0, 0,
+                          th.panelKit, th.panelStrength, 0.30f, 6.0f);
         gfx.EndGlassPass();
     }
 
     void DrawClockWidgetContent(ID2D1DeviceContext* dc, float x, float y, float w, float h, const SYSTEMTIME& st) {
         auto th = T();
-        FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.45f, 22.f * dpr, darkMode ? 0.16f : 0.42f);
-        StrokeRound(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 22.f * dpr, th.rim, 1.1f);
+        FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.50f, 24.f * dpr, darkMode ? 0.20f : 0.48f);
+        StrokeGlassRim(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 24.f * dpr, 1.25f, true);
         const wchar_t* days[] = { L"Sunday",L"Monday",L"Tuesday",L"Wednesday",L"Thursday",L"Friday",L"Saturday" };
-        const wchar_t* mons[] = { L"",L"January",L"February",L"March",L"April",L"May",L"June",L"July",L"August",L"September",L"October",L"November",L"December" };
+        const wchar_t* mons[] = { L"",L"Jan",L"Feb",L"Mar",L"Apr",L"May",L"Jun",L"Jul",L"Aug",L"Sep",L"Oct",L"Nov",L"Dec" };
         wchar_t hm[16]{}, dt[64]{};
         swprintf_s(hm, L"%02d:%02d", st.wHour, st.wMinute);
         swprintf_s(dt, L"%s, %s %d", days[st.wDayOfWeek], mons[st.wMonth], st.wDay);
-        DrawTxt(dc, hm, gfx.fClock, x, y + 12 * dpr, w, 58 * dpr, th.textPrimary);
-        DrawTxt(dc, dt, gfx.fDate,  x, y + 72 * dpr, w, 26 * dpr, th.textSecondary);
+        // Subtle live indicator dot + bold tabular clock
+        DrawTxt(dc, hm, gfx.fClock, x, y + 10 * dpr, w, 62 * dpr, th.textPrimary);
+        // Frosted glass date pill cleanly centered below
+        float pillW = 148.f * dpr, pillH = 24.f * dpr;
+        float px = x + (w - pillW) * 0.5f, py = y + h - 34.f * dpr;
+        FillRound(dc, px, py, pillW, pillH, pillH * 0.5f,
+                  darkMode ? D2D1::ColorF(1, 1, 1, 0.14f) : D2D1::ColorF(0.05f, 0.14f, 0.30f, 0.09f));
+        StrokeRound(dc, px + 0.5f, py + 0.5f, pillW - 1, pillH - 1, pillH * 0.5f, th.rim, 0.8f);
+        DrawTxtCentered(dc, dt, gfx.fDate, px, py, pillW, pillH, th.textSecondary);
     }
 
     void DrawStatusWidgetContent(ID2D1DeviceContext* dc, float x, float y, float w, float h) {
         auto th = T();
-        FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.45f, 22.f * dpr, darkMode ? 0.16f : 0.42f);
-        StrokeRound(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 22.f * dpr, th.rim, 1.1f);
-        DrawTxt(dc, L"SYSTEM STATUS", gfx.fMicro, x + 16 * dpr, y + 12 * dpr, w - 32 * dpr, 16 * dpr,
-                darkMode ? D2D1::ColorF(0.64f, 0.86f, 1.0f, 0.90f) : D2D1::ColorF(0.08f, 0.34f, 0.72f, 0.90f));
-        auto bar = [&](const wchar_t* label, int pct, float by, D2D1_COLOR_F c0, D2D1_COLOR_F c1) {
-            wchar_t t[32]{}; swprintf_s(t, L"%s  %d%%", label, pct);
-            DrawTxt(dc, t, gfx.fSmall, x + 16 * dpr, by, 84 * dpr, 16 * dpr, th.textPrimary);
-            float bx = x + 94 * dpr, bw = w - 112 * dpr, bh = 7 * dpr;
-            FillRound(dc, bx, by + 5 * dpr, bw, bh, 3.5f * dpr, th.trackBg);
-            FillGradientBar(dc, bx, by + 5 * dpr, std::max(7 * dpr, bw * (std::clamp(pct, 0, 100) / 100.f)), bh, 3.5f * dpr, c0, c1);
-        };
-        bar(L"CPU", stats.cpuPct, y + 36 * dpr, D2D1::ColorF(0.24f, 0.76f, 1.00f, 0.96f), D2D1::ColorF(0.10f, 0.48f, 0.98f, 0.96f));
-        bar(L"RAM", stats.ramPct, y + 60 * dpr, D2D1::ColorF(0.28f, 0.90f, 0.74f, 0.96f), D2D1::ColorF(0.12f, 0.74f, 0.56f, 0.96f));
+        FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.45f, 24.f * dpr, darkMode ? 0.20f : 0.48f);
+        StrokeGlassRim(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 24.f * dpr, 1.25f, true);
+        DrawTxt(dc, L"SYSTEM STATUS", gfx.fMicro, x + 16 * dpr, y + 10 * dpr, 120 * dpr, 16 * dpr,
+                darkMode ? D2D1::ColorF(0.66f, 0.88f, 1.0f, 0.94f) : D2D1::ColorF(0.06f, 0.34f, 0.78f, 0.94f));
+        if (stats.ramTotalGB > 0.5f) {
+            wchar_t mem[32]{};
+            swprintf_s(mem, L"%.1f/%.0f GB", stats.ramUsedGB, stats.ramTotalGB);
+            DWRITE_TEXT_ALIGNMENT prev = gfx.fMicro->GetTextAlignment();
+            gfx.fMicro->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+            DrawTxt(dc, mem, gfx.fMicro, x + w - 98 * dpr, y + 10 * dpr, 82 * dpr, 16 * dpr, th.textMuted);
+            gfx.fMicro->SetTextAlignment(prev);
+        }
+        // Iconic 3-ring radial gauges (CPU, RAM, BAT or UP)
+        float rad = 24.5f * dpr, sw = 5.5f * dpr;
+        float cy = y + 60.f * dpr;
+        float span = (w - 32.f * dpr) / 3.f;
+        float cx0 = x + 16.f * dpr + span * 0.5f;
+        float cx1 = cx0 + span;
+        float cx2 = cx1 + span;
+
+        DrawArcGauge(dc, cx0, cy, rad, sw, stats.cpuPct,
+                     D2D1::ColorF(0.28f, 0.82f, 1.00f, 0.98f), D2D1::ColorF(0.08f, 0.46f, 1.00f, 0.98f),
+                     std::to_wstring(stats.cpuPct) + L"%", L"CPU", th);
+        DrawArcGauge(dc, cx1, cy, rad, sw, stats.ramPct,
+                     D2D1::ColorF(0.28f, 0.94f, 0.76f, 0.98f), D2D1::ColorF(0.08f, 0.72f, 0.58f, 0.98f),
+                     std::to_wstring(stats.ramPct) + L"%", L"RAM", th);
         if (stats.batteryPct >= 0) {
-            bar(L"BAT", stats.batteryPct, y + 84 * dpr, D2D1::ColorF(0.66f, 0.94f, 0.46f, 0.96f), D2D1::ColorF(0.22f, 0.80f, 0.42f, 0.96f));
+            DrawArcGauge(dc, cx2, cy, rad, sw, stats.batteryPct,
+                         D2D1::ColorF(0.72f, 0.96f, 0.44f, 0.98f), D2D1::ColorF(0.18f, 0.80f, 0.42f, 0.98f),
+                         std::to_wstring(stats.batteryPct) + L"%", L"BAT", th);
         } else {
-            ULONGLONG mins = GetTickCount64() / 60000ULL;
-            wchar_t up[48]{};
-            swprintf_s(up, L"UP  %lluh %llum", mins / 60ULL, mins % 60ULL);
-            DrawTxt(dc, up, gfx.fSmall, x + 16 * dpr, y + 83 * dpr, w * 0.58f, 16 * dpr, th.textPrimary);
-            DrawTxt(dc, L"AC Power", gfx.fMicro, x + w - 82 * dpr, y + 83 * dpr, 66 * dpr, 16 * dpr, th.textMuted);
+            ULONGLONG hrs = GetTickCount64() / 3600000ULL;
+            DrawArcGauge(dc, cx2, cy, rad, sw, 100,
+                         D2D1::ColorF(0.76f, 0.56f, 1.00f, 0.96f), D2D1::ColorF(0.46f, 0.34f, 0.98f, 0.96f),
+                         std::to_wstring(hrs) + L"h", L"UPTIME", th);
         }
     }
 
     void DrawCalendarWidgetContent(ID2D1DeviceContext* dc, float x, float y, float w, float h, const SYSTEMTIME& st) {
         auto th = T();
-        FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.35f, 22.f * dpr, darkMode ? 0.16f : 0.42f);
-        StrokeRound(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 22.f * dpr, th.rim, 1.1f);
+        FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.36f, 24.f * dpr, darkMode ? 0.20f : 0.48f);
+        StrokeGlassRim(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 24.f * dpr, 1.25f, true);
         const wchar_t* mons[] = { L"",L"JANUARY",L"FEBRUARY",L"MARCH",L"APRIL",L"MAY",L"JUNE",
                                   L"JULY",L"AUGUST",L"SEPTEMBER",L"OCTOBER",L"NOVEMBER",L"DECEMBER" };
-        wchar_t hdr[48]{};
+        const wchar_t* shDays[] = { L"SUN",L"MON",L"TUE",L"WED",L"THU",L"FRI",L"SAT" };
+        wchar_t hdr[48]{}, badge[24]{};
         swprintf_s(hdr, L"%s %d", mons[st.wMonth], st.wYear);
-        DrawTxt(dc, hdr, gfx.fMicro, x + 16 * dpr, y + 12 * dpr, w - 32 * dpr, 16 * dpr,
-                darkMode ? D2D1::ColorF(0.60f, 0.86f, 1.0f, 0.95f) : D2D1::ColorF(0.06f, 0.38f, 0.84f, 0.95f));
+        swprintf_s(badge, L"%s %d", shDays[st.wDayOfWeek], st.wDay);
+        DrawTxt(dc, hdr, gfx.fMicro, x + 16 * dpr, y + 11 * dpr, 140 * dpr, 18 * dpr,
+                darkMode ? D2D1::ColorF(0.62f, 0.88f, 1.0f, 0.98f) : D2D1::ColorF(0.06f, 0.38f, 0.88f, 0.98f));
+        // Right-aligned mini today pill
+        float bw = 50.f * dpr, bh = 16.f * dpr;
+        FillRound(dc, x + w - bw - 14 * dpr, y + 11.5f * dpr, bw, bh, bh * 0.5f,
+                  D2D1::ColorF(0.10f, 0.54f, 1.00f, darkMode ? 0.42f : 0.22f));
+        DrawTxtCentered(dc, badge, gfx.fKey, x + w - bw - 14 * dpr, y + 11.5f * dpr, bw, bh,
+                        darkMode ? D2D1::ColorF(0.92f, 0.97f, 1.0f, 0.98f) : D2D1::ColorF(0.06f, 0.32f, 0.78f, 0.98f));
 
         const wchar_t* dow[7] = { L"S",L"M",L"T",L"W",L"T",L"F",L"S" };
-        float cellW = (w - 24.f * dpr) / 7.f;
+        float gridX = x + 14.f * dpr;
+        float cellW = (w - 28.f * dpr) / 7.f;
         for (int c = 0; c < 7; ++c) {
-            DrawTxtCentered(dc, dow[c], gfx.fMicro, x + 12 * dpr + c * cellW, y + 32 * dpr, cellW, 16 * dpr, th.textMuted);
+            D2D1_COLOR_F dcCol = (c == 0 || c == 6)
+                ? D2D1::ColorF(th.textMuted.r, th.textMuted.g, th.textMuted.b, th.textMuted.a * 0.72f)
+                : th.textMuted;
+            DrawTxtCentered(dc, dow[c], gfx.fMicro, gridX + c * cellW, y + 32 * dpr, cellW, 16 * dpr, dcCol);
         }
         int dim = DaysInMonth(st.wYear, st.wMonth);
         int startDow = DayOfWeekForDate(st.wYear, st.wMonth, 1);
@@ -987,31 +1218,51 @@ struct ShellApp {
         for (int r = 0; r < 6 && day <= dim; ++r) {
             for (int c = 0; c < 7 && day <= dim; ++c) {
                 if (r == 0 && c < startDow) continue;
-                float cx = x + 12 * dpr + c * cellW;
-                float cy = y + 50 * dpr + r * 17.f * dpr;
+                float cx = gridX + c * cellW;
+                float cy = y + 51 * dpr + r * 18.2f * dpr;
                 if (day == st.wDay) {
-                    FillGradientBar(dc, cx + 2 * dpr, cy, cellW - 4 * dpr, 16 * dpr, 8 * dpr,
-                                    D2D1::ColorF(0.14f, 0.58f, 1.00f, 0.96f), D2D1::ColorF(0.04f, 0.38f, 0.92f, 0.96f));
+                    float pill = 18.f * dpr;
+                    float px = cx + (cellW - pill) * 0.5f, py = cy - 0.5f * dpr;
+                    FillGradientBar(dc, px, py, pill, pill, pill * 0.5f,
+                                    D2D1::ColorF(0.22f, 0.68f, 1.00f, 0.98f), D2D1::ColorF(0.06f, 0.40f, 0.96f, 0.98f), true);
+                    StrokeRound(dc, px + 0.5f, py + 0.5f, pill - 1.f, pill - 1.f, pill * 0.5f, D2D1::ColorF(1, 1, 1, 0.55f), 0.9f);
                 }
-                DrawTxtCentered(dc, std::to_wstring(day), gfx.fSmall, cx, cy, cellW, 16 * dpr,
-                                day == st.wDay ? D2D1::ColorF(1, 1, 1, 1) : th.textPrimary);
+                D2D1_COLOR_F numCol = (day == st.wDay) ? D2D1::ColorF(1, 1, 1, 1)
+                    : (c == 0 || c == 6) ? th.textSecondary : th.textPrimary;
+                DrawTxtCentered(dc, std::to_wstring(day), gfx.fSmall, cx, cy, cellW, 17 * dpr, numCol);
                 day++;
             }
         }
     }
 
     void DrawWeatherWidgetContent(ID2D1DeviceContext* dc, float x, float y, float w, float h,
-                                  const std::wstring& temp, const std::wstring& cond, const std::wstring& glyph, bool ok) {
+                                  const std::wstring& temp, const std::wstring& cond, const std::wstring& detail,
+                                  const std::wstring& glyph, bool ok) {
         auto th = T();
-        FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.45f, 22.f * dpr, darkMode ? 0.16f : 0.42f);
-        StrokeRound(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 22.f * dpr, th.rim, 1.1f);
-        DrawTxt(dc, L"WEATHER", gfx.fMicro, x + 16 * dpr, y + 10 * dpr, 100 * dpr, 16 * dpr,
-                darkMode ? D2D1::ColorF(0.64f, 0.86f, 1.0f, 0.88f) : D2D1::ColorF(0.08f, 0.34f, 0.72f, 0.90f));
-        DrawTxt(dc, ok ? L"Live" : L"Click to refresh", gfx.fMicro, x + w - 98 * dpr, y + 10 * dpr, 82 * dpr, 16 * dpr, th.textMuted);
-        DrawTxt(dc, glyph, gfx.fIconLg, x + 16 * dpr, y + 28 * dpr, 44 * dpr, 44 * dpr,
-                ok ? (darkMode ? D2D1::ColorF(1.0f, 0.84f, 0.36f, 0.96f) : D2D1::ColorF(0.90f, 0.54f, 0.04f, 0.98f)) : th.textSecondary);
-        DrawTxt(dc, temp, gfx.fTemp, x + 68 * dpr, y + 24 * dpr, w - 84 * dpr, 36 * dpr, th.textPrimary);
-        DrawTxt(dc, cond, gfx.fSmall, x + 70 * dpr, y + 58 * dpr, w - 86 * dpr, 18 * dpr, th.textSecondary);
+        FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.48f, 24.f * dpr, darkMode ? 0.20f : 0.48f);
+        StrokeGlassRim(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 24.f * dpr, 1.25f, true);
+        DrawTxt(dc, L"WEATHER", gfx.fMicro, x + 16 * dpr, y + 10 * dpr, 84 * dpr, 16 * dpr,
+                darkMode ? D2D1::ColorF(0.66f, 0.88f, 1.0f, 0.92f) : D2D1::ColorF(0.06f, 0.34f, 0.78f, 0.92f));
+        // Strictly right-aligned Live / Refresh status badge with indicator dot!
+        DWRITE_TEXT_ALIGNMENT prev = gfx.fMicro->GetTextAlignment();
+        gfx.fMicro->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+        std::wstring stLbl = ok ? L"Live" : L"Refresh";
+        DrawTxt(dc, stLbl, gfx.fMicro, x + w - 76 * dpr, y + 10 * dpr, 60 * dpr, 16 * dpr, th.textMuted);
+        gfx.fMicro->SetTextAlignment(prev);
+        if (ok) {
+            FillRound(dc, x + w - 50 * dpr, y + 15 * dpr, 6 * dpr, 6 * dpr, 3 * dpr, D2D1::ColorF(0.28f, 0.92f, 0.60f, 0.98f));
+        }
+        // Soft atmospheric halo behind weather glyph
+        D2D1_COLOR_F glowInner = ok ? D2D1::ColorF(1.0f, 0.82f, 0.28f, darkMode ? 0.38f : 0.28f)
+                                    : D2D1::ColorF(0.54f, 0.78f, 1.0f, 0.22f);
+        FillRadialGlow(dc, x + 40 * dpr, y + 54 * dpr, 28 * dpr, 28 * dpr, glowInner, D2D1::ColorF(glowInner.r, glowInner.g, glowInner.b, 0.0f));
+        DrawTxt(dc, glyph, gfx.fIconLg, x + 16 * dpr, y + 32 * dpr, 48 * dpr, 44 * dpr,
+                ok ? (darkMode ? D2D1::ColorF(1.0f, 0.86f, 0.36f, 0.98f) : D2D1::ColorF(0.92f, 0.56f, 0.04f, 0.98f)) : th.textSecondary);
+        DrawTxt(dc, temp, gfx.fTemp, x + 70 * dpr, y + 23 * dpr, w - 84 * dpr, 35 * dpr, th.textPrimary);
+        DrawTxt(dc, cond, gfx.fSmall, x + 72 * dpr, y + 57 * dpr, w - 88 * dpr, 16 * dpr, th.textSecondary);
+        if (!detail.empty()) {
+            DrawTxt(dc, detail, gfx.fKey, x + 72 * dpr, y + 73 * dpr, w - 88 * dpr, 14 * dpr, th.textMuted);
+        }
     }
 
     void RenderWidgetWin(WidgetWin& ww, int kind) {
@@ -1029,9 +1280,9 @@ struct ShellApp {
         else if (kind == 1) DrawStatusWidgetContent(dc, pad, pad, cw, ch);
         else if (kind == 2) DrawCalendarWidgetContent(dc, pad, pad, cw, ch, st);
         else {
-            std::wstring tmp, cond, gl; bool ok = false;
-            weather.Snapshot(tmp, cond, gl, ok);
-            DrawWeatherWidgetContent(dc, pad, pad, cw, ch, tmp, cond, gl, ok);
+            std::wstring tmp, cond, det, gl; bool ok = false;
+            weather.Snapshot(tmp, cond, det, gl, ok);
+            DrawWeatherWidgetContent(dc, pad, pad, cw, ch, tmp, cond, det, gl, ok);
         }
         dc->EndDraw();
         dc->SetTarget(nullptr);
@@ -1055,10 +1306,10 @@ struct ShellApp {
         g.innerW = W - (g.pad + 12.f * dpr) * 2.f;
         g.tileW = (g.innerW - g.gap) * 0.5f;
         g.tileH = 54.f * dpr;
-        g.tileY0 = g.pad + 40.f * dpr;
+        g.tileY0 = g.pad + 42.f * dpr;
         g.mediaY = g.tileY0 + 3 * (g.tileH + g.gap) + 2.f * dpr;
-        g.mediaH = 58.f * dpr;
-        g.sliderH = 52.f * dpr;
+        g.mediaH = 66.f * dpr;
+        g.sliderH = 54.f * dpr;
         g.brightY = g.mediaY + g.mediaH + g.gap;
         g.volY = g.brightY + g.sliderH + g.gap;
         g.actY = g.volY + g.sliderH + g.gap;
@@ -1070,18 +1321,20 @@ struct ShellApp {
     void RenderQuickPanelGlass(GlassSurface& s, float qx, float qy, float qw, float qh, float ox, float oy,
                                float opacity, const PanelGeom& pg) {
         auto th = T();
-        // Outer liquid-glass container
-        gfx.DrawGlassRect(s, qx, qy, qw, qh, 24.f, ox, oy, dpr, P(), opacity,
-                          darkMode ? 0.22f : 0.18f, 18.f, 0, 0, 0,
-                          th.panelKit, th.panelStrength, 0.30f, 8.0f);
+        // Outer luminous liquid-glass container
+        gfx.DrawGlassRect(s, qx, qy, qw, qh, 26.f, ox, oy, dpr, P(), opacity,
+                          darkMode ? 0.14f : 0.18f, 20.f, 0, 0, 0,
+                          th.panelKit, th.panelStrength, 0.34f, 9.0f);
 
         // 6 separate liquid-glass drop tiles!
         bool actives[6] = { wifiOnline, darkMode, quietMode, hideTaskbar, showWidgets, true };
-        const float blueTint[3]   = { 0.08f, 0.48f, 1.00f };
-        const float purpleTint[3] = { 0.52f, 0.32f, 0.98f };
-        const float tealTint[3]   = { 0.06f, 0.72f, 0.68f };
-        const float cyanTint[3]   = { 0.14f, 0.58f, 0.96f };
-        const float* tints[6]     = { blueTint, blueTint, purpleTint, tealTint, blueTint, cyanTint };
+        const float blueTint[3]   = { 0.08f, 0.50f, 1.00f };
+        const float indigoTint[3] = { 0.22f, 0.42f, 0.98f };
+        const float purpleTint[3] = { 0.54f, 0.30f, 0.98f };
+        const float tealTint[3]   = { 0.04f, 0.72f, 0.68f };
+        const float cyanTint[3]   = { 0.08f, 0.58f, 0.98f };
+        const float smokeTint[3]  = { 0.07f, 0.11f, 0.22f };
+        const float* tints[6]     = { blueTint, indigoTint, purpleTint, tealTint, blueTint, cyanTint };
 
         for (int i = 0; i < 6; ++i) {
             int col = i % 2, row = i / 2;
@@ -1089,37 +1342,47 @@ struct ShellApp {
             float ty = qy + (pg.tileY0 - pg.pad) + row * (pg.tileH + pg.gap);
             bool on = actives[i];
             float hover = panelTileHover[i];
-            // Active tiles use pure colored liquid-glass tint (kit 0.0) in Light Mode so kit 6.0's white fill never washes out white text.
-            float tileKit = on ? (darkMode ? th.tileKit : 0.0f) : th.tileKit;
-            float tileTint = on ? (darkMode ? 0.44f : 0.62f) : (darkMode ? 0.12f : 0.18f);
-            float tileKitStr = on ? (darkMode ? 0.36f : 0.0f) : th.tileStrength;
-            gfx.DrawGlassRect(s, tx, ty, pg.tileW, pg.tileH, 15.f, ox, oy, dpr, P(), opacity,
+            // Active tiles use rich translucent colored liquid-glass; Dark Mode inactive tiles use smoked obsidian glass for crisp white-text contrast!
+            float tileKit = (on || darkMode) ? 0.0f : th.tileKit;
+            float tileTint = on ? (darkMode ? 0.46f : 0.56f) : (darkMode ? 0.34f : 0.18f);
+            float tileKitStr = (on || darkMode) ? 0.0f : 0.30f;
+            const float* tc = on ? tints[i] : (darkMode ? smokeTint : nullptr);
+            gfx.DrawGlassRect(s, tx, ty, pg.tileW, pg.tileH, 16.f, ox, oy, dpr, P(), opacity,
                               tileTint,
-                              on ? 10.f : 12.f,
+                              on ? 10.f : 14.f,
                               hover * 0.26f, 0, 0,
                               tileKit, tileKitStr,
-                              0.20f, 3.0f, 0, 0, 0, 1.0f, on ? tints[i] : nullptr);
+                              0.18f, 3.0f, 0, 0, 0, 1.0f, tc);
         }
 
         // Now Playing drop glass card
         float ix = qx + (pg.innerX - pg.pad);
-        gfx.DrawGlassRect(s, ix, qy + (pg.mediaY - pg.pad), pg.innerW, pg.mediaH, 15.f, ox, oy, dpr, P(), opacity,
-                          darkMode ? 0.12f : 0.20f, 12.f, 0, 0, 0, th.tileKit, 0.44f, 0.18f, 3.0f);
+        float cardKit = darkMode ? 0.0f : th.tileKit;
+        float cardTint = darkMode ? 0.28f : 0.20f;
+        float cardKitStr = darkMode ? 0.0f : 0.32f;
+        const float* cardCol = darkMode ? smokeTint : nullptr;
+        gfx.DrawGlassRect(s, ix, qy + (pg.mediaY - pg.pad), pg.innerW, pg.mediaH, 16.f, ox, oy, dpr, P(), opacity,
+                          cardTint, 14.f, 0, 0, 0, cardKit, cardKitStr, 0.18f, 3.0f, 0, 0, 0, 1.0f, cardCol);
         // Brightness drop glass card
-        gfx.DrawGlassRect(s, ix, qy + (pg.brightY - pg.pad), pg.innerW, pg.sliderH, 15.f, ox, oy, dpr, P(), opacity,
-                          darkMode ? 0.12f : 0.20f, 12.f, 0, 0, 0, th.tileKit, 0.44f, 0.18f, 3.0f);
+        gfx.DrawGlassRect(s, ix, qy + (pg.brightY - pg.pad), pg.innerW, pg.sliderH, 16.f, ox, oy, dpr, P(), opacity,
+                          cardTint, 14.f, 0, 0, 0, cardKit, cardKitStr, 0.18f, 3.0f, 0, 0, 0, 1.0f, cardCol);
         // Volume drop glass card
-        gfx.DrawGlassRect(s, ix, qy + (pg.volY - pg.pad), pg.innerW, pg.sliderH, 15.f, ox, oy, dpr, P(), opacity,
-                          darkMode ? 0.12f : 0.20f, 12.f, 0, 0, 0, th.tileKit, 0.44f, 0.18f, 3.0f);
+        gfx.DrawGlassRect(s, ix, qy + (pg.volY - pg.pad), pg.innerW, pg.sliderH, 16.f, ox, oy, dpr, P(), opacity,
+                          cardTint, 14.f, 0, 0, 0, cardKit, cardKitStr, 0.18f, 3.0f, 0, 0, 0, 1.0f, cardCol);
     }
 
     void RenderQuickPanelContent(ID2D1DeviceContext* dc, float qx, float qy, float qw, float qh, const PanelGeom& pg) {
         auto th = T();
-        FillSpecularTop(dc, qx + 1, qy + 1, qw - 2, qh * 0.25f, 24.f * dpr, darkMode ? 0.16f : 0.42f);
-        StrokeRound(dc, qx + 0.5f, qy + 0.5f, qw - 1, qh - 1, 24.f * dpr, th.rimStrong, 1.1f);
+        FillSpecularTop(dc, qx + 1, qy + 1, qw - 2, qh * 0.24f, 26.f * dpr, darkMode ? 0.18f : 0.46f);
+        StrokeGlassRim(dc, qx + 0.5f, qy + 0.5f, qw - 1, qh - 1, 26.f * dpr, 1.35f, true);
 
-        DrawTxt(dc, L"Quick Panel", gfx.fTitle, qx + 18 * dpr, qy + 10 * dpr, 160 * dpr, 24 * dpr, th.textPrimary);
-        DrawTxt(dc, L"v4.0", gfx.fMicro, qx + qw - 54 * dpr, qy + 13 * dpr, 38 * dpr, 18 * dpr, th.textMuted);
+        DrawTxt(dc, L"Quick Panel", gfx.fTitle, qx + 18 * dpr, qy + 11 * dpr, 160 * dpr, 24 * dpr, th.textPrimary);
+        // Crisp glass version pill badge
+        float vpW = 42.f * dpr, vpH = 18.f * dpr;
+        float vpX = qx + qw - vpW - 14 * dpr, vpY = qy + 14 * dpr;
+        FillRound(dc, vpX, vpY, vpW, vpH, vpH * 0.5f, D2D1::ColorF(darkMode ? 1.f : 0.08f, darkMode ? 1.f : 0.16f, darkMode ? 1.f : 0.30f, darkMode ? 0.14f : 0.10f));
+        StrokeRound(dc, vpX + 0.5f, vpY + 0.5f, vpW - 1, vpH - 1, vpH * 0.5f, th.rim, 0.8f);
+        DrawTxtCentered(dc, L"v5.0", gfx.fKey, vpX, vpY, vpW, vpH, th.textSecondary);
 
         const wchar_t* titles[6] = { L"Wi-Fi", L"Dark Mode", L"Quiet Mode", L"Taskbar", L"Widgets", L"Glass Style" };
         const wchar_t* glyphs[6] = { wifiOnline ? L"\uE701" : L"\uE871", L"\uE793", L"\uE708", L"\uE740", L"\uE74C", L"\uE790" };
@@ -1133,12 +1396,12 @@ struct ShellApp {
         };
         bool actives[6] = { wifiOnline, darkMode, quietMode, hideTaskbar, showWidgets, true };
         D2D1_COLOR_F badgeCols[6] = {
-            D2D1::ColorF(0.14f, 0.58f, 1.00f, 0.94f),
-            D2D1::ColorF(0.24f, 0.52f, 1.00f, 0.94f),
-            D2D1::ColorF(0.62f, 0.40f, 1.00f, 0.94f),
-            D2D1::ColorF(0.10f, 0.80f, 0.72f, 0.94f),
-            D2D1::ColorF(0.18f, 0.64f, 1.00f, 0.94f),
-            D2D1::ColorF(0.28f, 0.72f, 1.00f, 0.94f),
+            D2D1::ColorF(0.18f, 0.64f, 1.00f, 0.96f),
+            D2D1::ColorF(0.28f, 0.54f, 1.00f, 0.96f),
+            D2D1::ColorF(0.68f, 0.44f, 1.00f, 0.96f),
+            D2D1::ColorF(0.12f, 0.84f, 0.76f, 0.96f),
+            D2D1::ColorF(0.20f, 0.66f, 1.00f, 0.96f),
+            D2D1::ColorF(0.24f, 0.74f, 1.00f, 0.96f),
         };
 
         float ix = qx + (pg.innerX - pg.pad);
@@ -1148,80 +1411,130 @@ struct ShellApp {
             float ty = qy + (pg.tileY0 - pg.pad) + row * (pg.tileH + pg.gap);
             bool on = actives[i];
             float hv = panelTileHover[i];
-            FillSpecularTop(dc, tx + 1, ty + 1, pg.tileW - 2, pg.tileH * 0.55f, 15.f * dpr, on ? 0.28f : 0.16f);
-            StrokeRound(dc, tx + 0.5f, ty + 0.5f, pg.tileW - 1, pg.tileH - 1, 15.f * dpr,
-                        D2D1::ColorF(1, 1, 1, (on ? 0.36f : 0.20f) + hv * 0.24f), 1.0f);
+            FillSpecularTop(dc, tx + 1, ty + 1, pg.tileW - 2, pg.tileH * 0.55f, 16.f * dpr, on ? 0.30f : 0.16f);
+            StrokeGlassRim(dc, tx + 0.5f, ty + 0.5f, pg.tileW - 1, pg.tileH - 1, 16.f * dpr, 1.0f + hv * 0.25f, on);
 
-            // Circular icon orb
-            float orb = 30.f * dpr;
-            D2D1_COLOR_F oc = on ? badgeCols[i] : D2D1::ColorF(1, 1, 1, darkMode ? 0.16f : 0.36f);
-            FillRound(dc, tx + 10 * dpr, ty + (pg.tileH - orb) * 0.5f, orb, orb, orb * 0.5f, oc);
-            DrawTxtCentered(dc, glyphs[i], gfx.fIconSm, tx + 10 * dpr, ty + (pg.tileH - orb) * 0.5f, orb, orb,
+            // Glossy circular icon orb
+            float orb = 32.f * dpr;
+            float oxOrb = tx + 9 * dpr, oyOrb = ty + (pg.tileH - orb) * 0.5f;
+            D2D1_COLOR_F oc = on ? badgeCols[i] : D2D1::ColorF(1, 1, 1, darkMode ? 0.18f : 0.42f);
+            FillRound(dc, oxOrb, oyOrb, orb, orb, orb * 0.5f, oc);
+            if (on) {
+                FillSpecularTop(dc, oxOrb + 1, oyOrb + 1, orb - 2, orb * 0.52f, orb * 0.5f, 0.36f);
+                StrokeRound(dc, oxOrb + 0.5f, oyOrb + 0.5f, orb - 1, orb - 1, orb * 0.5f, D2D1::ColorF(1, 1, 1, 0.46f), 0.9f);
+            }
+            DrawTxtCentered(dc, glyphs[i], gfx.fIconSm, oxOrb, oyOrb, orb, orb,
                             on ? D2D1::ColorF(1, 1, 1, 1) : th.textPrimary);
 
             DrawTxt(dc, titles[i], gfx.fMenuBold, tx + 46 * dpr, ty + 10 * dpr, pg.tileW - 52 * dpr, 18 * dpr,
                     on ? D2D1::ColorF(1, 1, 1, 0.98f) : th.textPrimary);
-            DrawTxt(dc, subs[i], gfx.fSmall, tx + 46 * dpr, ty + 28 * dpr, pg.tileW - 52 * dpr, 16 * dpr,
-                    on ? D2D1::ColorF(0.92f, 0.96f, 1.0f, 0.86f) : th.textSecondary);
+            DrawTxt(dc, subs[i], gfx.fSmall, tx + 46 * dpr, ty + 28 * dpr, pg.tileW - 60 * dpr, 16 * dpr,
+                    on ? D2D1::ColorF(0.92f, 0.96f, 1.0f, 0.90f) : th.textSecondary);
+            if (i == 5) {
+                DrawTxt(dc, L"\uE76C", gfx.fIconSm, tx + pg.tileW - 20 * dpr, ty + 18 * dpr, 14 * dpr, 18 * dpr,
+                        D2D1::ColorF(1, 1, 1, 0.72f));
+            }
         }
 
-        // Now Playing glass card content
+        // Now Playing glass card content with glossy art & live progress bar!
         float my = qy + (pg.mediaY - pg.pad);
-        FillSpecularTop(dc, ix + 1, my + 1, pg.innerW - 2, pg.mediaH * 0.5f, 15.f * dpr, darkMode ? 0.18f : 0.40f);
-        StrokeRound(dc, ix + 0.5f, my + 0.5f, pg.innerW - 1, pg.mediaH - 1, 15.f * dpr, th.rim, 1.0f);
-        FillGradientBar(dc, ix + 10 * dpr, my + 12 * dpr, 34 * dpr, 34 * dpr, 10 * dpr,
-                        D2D1::ColorF(0.98f, 0.36f, 0.52f, 0.94f), D2D1::ColorF(0.66f, 0.24f, 0.92f, 0.94f));
-        DrawTxtCentered(dc, L"\uEC4F", gfx.fIcon, ix + 10 * dpr, my + 12 * dpr, 34 * dpr, 34 * dpr, D2D1::ColorF(1, 1, 1, 1));
-        DrawTxt(dc, media.title, gfx.fMenuBold, ix + 52 * dpr, my + 11 * dpr, pg.innerW - 150 * dpr, 18 * dpr, th.textPrimary);
-        DrawTxt(dc, media.source, gfx.fMicro, ix + 52 * dpr, my + 30 * dpr, pg.innerW - 150 * dpr, 16 * dpr, th.textSecondary);
-        const wchar_t* mg[3] = { L"\uE892", L"\uE768", L"\uE893" };
+        FillSpecularTop(dc, ix + 1, my + 1, pg.innerW - 2, pg.mediaH * 0.48f, 16.f * dpr, darkMode ? 0.18f : 0.42f);
+        StrokeGlassRim(dc, ix + 0.5f, my + 0.5f, pg.innerW - 1, pg.mediaH - 1, 16.f * dpr, 1.0f, false);
+        FillGradientBar(dc, ix + 10 * dpr, my + 11 * dpr, 38 * dpr, 38 * dpr, 11 * dpr,
+                        D2D1::ColorF(1.00f, 0.36f, 0.56f, 0.98f), D2D1::ColorF(0.56f, 0.22f, 0.96f, 0.98f), true);
+        FillSpecularTop(dc, ix + 11 * dpr, my + 12 * dpr, 36 * dpr, 18 * dpr, 10 * dpr, 0.32f);
+        StrokeGlassRim(dc, ix + 10.5f * dpr, my + 11.5f * dpr, 37 * dpr, 37 * dpr, 11 * dpr, 0.9f, false);
+        DrawTxtCentered(dc, L"\uEC4F", gfx.fIcon, ix + 10 * dpr, my + 11 * dpr, 38 * dpr, 38 * dpr, D2D1::ColorF(1, 1, 1, 1));
+        DrawTxt(dc, media.title, gfx.fMenuBold, ix + 56 * dpr, my + 12 * dpr, pg.innerW - 156 * dpr, 18 * dpr, th.textPrimary);
+        DrawTxt(dc, media.source, gfx.fMicro, ix + 56 * dpr, my + 30 * dpr, pg.innerW - 156 * dpr, 15 * dpr, th.textSecondary);
+        const wchar_t* mg[3] = { L"\uE892", mediaPaused ? L"\uE768" : L"\uE769", L"\uE893" };
         for (int i = 0; i < 3; ++i) {
-            float bx = ix + pg.innerW - 94 * dpr + i * 28 * dpr;
-            float by = my + 15 * dpr;
-            if (panelMediaHover[i] > 0.01f) {
+            float bx = ix + pg.innerW - 96 * dpr + i * 29 * dpr;
+            float by = my + 16 * dpr;
+            bool isPlay = (i == 1);
+            if (isPlay) {
+                FillRound(dc, bx, by, 26 * dpr, 26 * dpr, 13 * dpr,
+                          D2D1::ColorF(darkMode ? 1.f : 0.08f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.28f,
+                                       (darkMode ? 0.20f : 0.12f) + panelMediaHover[i] * 0.14f));
+                StrokeRound(dc, bx + 0.5f, by + 0.5f, 25 * dpr, 25 * dpr, 12.5f * dpr, th.rim, 0.8f);
+            } else if (panelMediaHover[i] > 0.01f) {
                 D2D1_COLOR_F hc = th.hoverPill; hc.a *= (1.4f * panelMediaHover[i]);
                 FillRound(dc, bx, by, 26 * dpr, 26 * dpr, 13 * dpr, hc);
             }
             DrawTxtCentered(dc, mg[i], gfx.fIconSm, bx, by, 26 * dpr, 26 * dpr, th.textPrimary);
         }
+        // Subtle live progress bar across bottom of Now Playing card
+        float pbX = ix + 12 * dpr, pbY = my + pg.mediaH - 9.f * dpr, pbW = pg.innerW - 24 * dpr, pbH = 3.5f * dpr;
+        FillRound(dc, pbX, pbY, pbW, pbH, 1.75f * dpr, th.trackBg);
+        FillGradientBar(dc, pbX, pbY, std::max(6.f * dpr, pbW * std::clamp(media.active ? mediaProgress : 0.0f, 0.0f, 1.0f)), pbH, 1.75f * dpr,
+                        D2D1::ColorF(1.00f, 0.44f, 0.66f, 0.96f), D2D1::ColorF(0.68f, 0.42f, 1.00f, 0.96f));
 
-        // Slider helper (Brightness + Sound)
-        auto drawSliderCard = [&](float sy, const wchar_t* glyph, const wchar_t* label, const wchar_t* badge, float val, bool dimFill) {
-            FillSpecularTop(dc, ix + 1, sy + 1, pg.innerW - 2, pg.sliderH * 0.5f, 15.f * dpr, darkMode ? 0.16f : 0.36f);
-            StrokeRound(dc, ix + 0.5f, sy + 0.5f, pg.innerW - 1, pg.sliderH - 1, 15.f * dpr, th.rim, 1.0f);
-            DrawTxt(dc, glyph, gfx.fIconSm, ix + 10 * dpr, sy + 7 * dpr, 22 * dpr, 18 * dpr, th.textPrimary);
-            DrawTxt(dc, label, gfx.fSmall, ix + 34 * dpr, sy + 7 * dpr, 160 * dpr, 18 * dpr, th.textPrimary);
-            DrawTxt(dc, badge, gfx.fMicro, ix + pg.innerW - 76 * dpr, sy + 7 * dpr, 64 * dpr, 18 * dpr, th.textMuted);
-            float sx = ix + 12 * dpr, trY = sy + 31 * dpr, sw = pg.innerW - 24 * dpr, sh = 12 * dpr;
-            FillRound(dc, sx, trY, sw, sh, 6 * dpr, th.trackBg);
-            float fw = std::max(12 * dpr, sw * std::clamp(val, 0.f, 1.f));
-            D2D1_COLOR_F fc = dimFill ? D2D1::ColorF(0.60f, 0.68f, 0.78f, 0.55f) : th.trackFill;
-            FillRound(dc, sx, trY, fw, sh, 6 * dpr, fc);
-            // Crisp knob dot with subtle outer rim so it stays clearly visible on both white & blue fills
-            float kx = sx + fw - 11.5f * dpr, ky = trY + 0.5f * dpr, ks = 11 * dpr;
-            FillRound(dc, kx - 0.5f * dpr, ky - 0.5f * dpr, ks + 1 * dpr, ks + 1 * dpr, (ks + 1 * dpr) * 0.5f,
-                      D2D1::ColorF(0.08f, 0.14f, 0.24f, dimFill ? 0.18f : 0.32f));
-            FillRound(dc, kx, ky, ks, ks, ks * 0.5f, D2D1::ColorF(1, 1, 1, 0.98f));
+        // Redesigned Slider helper (clean header row ABOVE sleek recessed capsule track — zero collision!)
+        auto drawSliderCard = [&](float sy, const wchar_t* glyph, const wchar_t* label, int pctVal,
+                                  const wchar_t* badge, float val, bool dimFill,
+                                  D2D1_COLOR_F fc0, D2D1_COLOR_F fc1) {
+            FillSpecularTop(dc, ix + 1, sy + 1, pg.innerW - 2, pg.sliderH * 0.48f, 16.f * dpr, darkMode ? 0.16f : 0.40f);
+            StrokeGlassRim(dc, ix + 0.5f, sy + 0.5f, pg.innerW - 1, pg.sliderH - 1, 16.f * dpr, 1.0f, false);
+            // Header row
+            DrawTxt(dc, glyph, gfx.fIconSm, ix + 11 * dpr, sy + 7 * dpr, 18 * dpr, 18 * dpr, th.textPrimary);
+            DrawTxt(dc, label, gfx.fSmall, ix + 33 * dpr, sy + 7 * dpr, 108 * dpr, 18 * dpr, th.textPrimary);
+            // Right-aligned tabular percentage + subtle badge
+            wchar_t pctBuf[20]{};
+            if (dimFill) swprintf_s(pctBuf, L"Muted");
+            else swprintf_s(pctBuf, L"%d%%", pctVal);
+            DWRITE_TEXT_ALIGNMENT prev = gfx.fSmall->GetTextAlignment();
+            gfx.fSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+            DrawTxt(dc, pctBuf, gfx.fSmall, ix + pg.innerW - 110 * dpr, sy + 7 * dpr, 46 * dpr, 18 * dpr, th.textPrimary);
+            gfx.fSmall->SetTextAlignment(prev);
+            float bw = 48.f * dpr, bh = 15.f * dpr, bx = ix + pg.innerW - bw - 11 * dpr, by = sy + 8.5f * dpr;
+            FillRound(dc, bx, by, bw, bh, bh * 0.5f,
+                      D2D1::ColorF(darkMode ? 1.f : 0.06f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.28f, darkMode ? 0.12f : 0.09f));
+            DrawTxtCentered(dc, badge, gfx.fKey, bx, by, bw, bh, th.textMuted);
+
+            // Recessed glass capsule slider track
+            float sx = ix + 12 * dpr, trY = sy + 32 * dpr, sw = pg.innerW - 24 * dpr, sh = 10 * dpr;
+            FillRound(dc, sx, trY, sw, sh, sh * 0.5f, th.trackBg);
+            float fw = std::max(sh, sw * std::clamp(val, 0.f, 1.f));
+            if (dimFill) {
+                FillRound(dc, sx, trY, fw, sh, sh * 0.5f, D2D1::ColorF(0.60f, 0.68f, 0.78f, 0.50f));
+            } else {
+                FillGradientBar(dc, sx, trY, fw, sh, sh * 0.5f, fc0, fc1);
+            }
+            // Sculpted white thumb knob with soft drop ring
+            float ks = 16.f * dpr;
+            float kx = std::clamp(sx + fw - ks * 0.5f, sx - 1.f, sx + sw - ks + 1.f);
+            float ky = trY + (sh - ks) * 0.5f;
+            FillRound(dc, kx - 1.0f * dpr, ky - 0.5f * dpr, ks + 2.f * dpr, ks + 2.f * dpr, (ks + 2.f * dpr) * 0.5f,
+                      D2D1::ColorF(0.05f, 0.10f, 0.20f, dimFill ? 0.18f : 0.30f));
+            FillRound(dc, kx, ky, ks, ks, ks * 0.5f, D2D1::ColorF(1, 1, 1, 0.99f));
+            StrokeRound(dc, kx + 0.5f, ky + 0.5f, ks - 1.f, ks - 1.f, (ks - 1.f) * 0.5f, D2D1::ColorF(0.75f, 0.85f, 0.98f, 0.65f), 0.8f);
         };
 
-        wchar_t bt[40]{}, vt[40]{};
-        swprintf_s(bt, L"Brightness  %d%%", static_cast<int>(std::lround(brightness * 100)));
-        swprintf_s(vt, muted ? L"Sound (Muted)" : L"Sound  %d%%", static_cast<int>(std::lround(vol * 100)));
-        drawSliderCard(qy + (pg.brightY - pg.pad), L"\uE706", bt, bright.hardwareSupported ? L"DDC/CI" : L"Display", brightness, false);
-        drawSliderCard(qy + (pg.volY - pg.pad), muted ? L"\uE74F" : L"\uE767", vt, L"Mute", vol, muted);
+        drawSliderCard(qy + (pg.brightY - pg.pad), L"\uE706", L"Brightness",
+                       static_cast<int>(std::lround(brightness * 100)),
+                       bright.hardwareSupported ? L"DDC/CI" : L"Display", brightness, false,
+                       D2D1::ColorF(1.00f, 0.82f, 0.36f, 0.96f), D2D1::ColorF(1.00f, 0.96f, 0.88f, 0.98f));
+        drawSliderCard(qy + (pg.volY - pg.pad), muted ? L"\uE74F" : L"\uE767", L"Sound",
+                       static_cast<int>(std::lround(vol * 100)),
+                       L"Mute", vol, muted,
+                       D2D1::ColorF(0.24f, 0.68f, 1.00f, 0.96f), D2D1::ColorF(0.84f, 0.96f, 1.00f, 0.98f));
 
-        // Bottom 3 action pills
+        // Bottom 3 translucent glass action pills with icons (no harsh flat red block!)
         float ay = qy + (pg.actY - pg.pad);
         const wchar_t* acts[3] = { L"Settings", L"Task Mgr", L"Quit" };
+        const wchar_t* agly[3] = { L"\uE713", L"\uE9D9", L"\uE7E8" };
         for (int i = 0; i < 3; ++i) {
             float ax = ix + i * (pg.actW + pg.gap);
             float hv = panelActionHover[i];
             D2D1_COLOR_F abg = (i == 2)
-                ? D2D1::ColorF(0.88f, 0.24f, 0.26f, 0.72f + hv * 0.20f)
-                : D2D1::ColorF(darkMode ? 1.f : 0.08f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.24f, (darkMode ? 0.14f : 0.12f) + hv * 0.14f);
-            FillRound(dc, ax, ay, pg.actW, pg.actH, 11.f * dpr, abg);
-            StrokeRound(dc, ax + 0.5f, ay + 0.5f, pg.actW - 1, pg.actH - 1, 11.f * dpr, th.rim, 1.0f);
-            DrawTxtCentered(dc, acts[i], gfx.fSmall, ax, ay, pg.actW, pg.actH, i == 2 ? D2D1::ColorF(1, 1, 1, 0.98f) : th.textPrimary);
+                ? D2D1::ColorF(0.92f, 0.24f, 0.32f, (darkMode ? 0.44f : 0.78f) + hv * 0.16f)
+                : D2D1::ColorF(darkMode ? 1.f : 0.08f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.28f, (darkMode ? 0.14f : 0.11f) + hv * 0.14f);
+            FillRound(dc, ax, ay, pg.actW, pg.actH, 12.f * dpr, abg);
+            FillSpecularTop(dc, ax + 1, ay + 1, pg.actW - 2, pg.actH * 0.50f, 12.f * dpr, 0.22f);
+            StrokeGlassRim(dc, ax + 0.5f, ay + 0.5f, pg.actW - 1, pg.actH - 1, 12.f * dpr, 1.0f, i == 2);
+            D2D1_COLOR_F tc = (i == 2) ? D2D1::ColorF(1, 1, 1, 0.98f) : th.textPrimary;
+            DrawTxt(dc, agly[i], gfx.fIconSm, ax + 8 * dpr, ay, 16 * dpr, pg.actH, tc);
+            DrawTxt(dc, acts[i], gfx.fSmall, ax + 26 * dpr, ay, pg.actW - 30 * dpr, pg.actH, tc);
         }
     }
 
@@ -1256,11 +1569,12 @@ struct ShellApp {
     void RenderSearchContent(ID2D1DeviceContext* dc, float sx, float sy, float sw, float sh,
                              bool showCaret, const SearchGeom& sg) {
         auto th = T();
-        FillSpecularTop(dc, sx + 1, sy + 1, sw - 2, sh * 0.25f, 24.f * dpr, darkMode ? 0.18f : 0.44f);
-        StrokeRound(dc, sx + 0.5f, sy + 0.5f, sw - 1, sh - 1, 24.f * dpr, th.rimStrong, 1.2f);
+        FillSpecularTop(dc, sx + 1, sy + 1, sw - 2, sh * 0.24f, 26.f * dpr, darkMode ? 0.20f : 0.48f);
+        StrokeGlassRim(dc, sx + 0.5f, sy + 0.5f, sw - 1, sh - 1, 26.f * dpr, 1.35f, true);
 
         // Input row
-        DrawTxt(dc, L"\uE721", gfx.fIcon, sx + 16 * dpr, sy + 13 * dpr, 30 * dpr, 36 * dpr, th.textSecondary);
+        DrawTxt(dc, L"\uE721", gfx.fIcon, sx + 18 * dpr, sy + 13 * dpr, 28 * dpr, 36 * dpr,
+                darkMode ? D2D1::ColorF(0.66f, 0.88f, 1.0f, 0.96f) : D2D1::ColorF(0.06f, 0.42f, 0.92f, 0.96f));
         float textX = sx + 52 * dpr;
         std::wstring disp = query.empty() ? L"Search apps, actions, or type math (e.g. 15% of 80)..." : query;
         D2D1_COLOR_F qcol = query.empty() ? th.textMuted : th.textPrimary;
@@ -1268,12 +1582,12 @@ struct ShellApp {
 
         // Visible blinking text caret measured via DirectWrite!
         if (showCaret) {
-            float caretX = textX + (query.empty() ? 0.0f : gfx.MeasureTextWidth(query, gfx.fSearch, sw - 90 * dpr)) + 1.5f * dpr;
+            float caretX = textX + (query.empty() ? 0.0f : gfx.MeasureTextWidth(query, gfx.fSearch, sw - 90 * dpr)) + 2.0f * dpr;
             caretX = std::min(caretX, sx + sw - 24 * dpr);
-            FillRound(dc, caretX, sy + 18 * dpr, 2.0f * dpr, 26.f * dpr, 1.0f, D2D1::ColorF(0.24f, 0.72f, 1.00f, 0.96f));
+            FillRound(dc, caretX, sy + 18 * dpr, 2.2f * dpr, 26.f * dpr, 1.1f * dpr, D2D1::ColorF(0.28f, 0.78f, 1.00f, 0.98f));
         }
 
-        FillRound(dc, sx + 16 * dpr, sy + 56 * dpr, sw - 32 * dpr, 1.f, 0.5f, th.divider);
+        FillRound(dc, sx + 16 * dpr, sy + 57 * dpr, sw - 32 * dpr, 1.f, 0.5f, th.divider);
 
         // Filter pills: All / Apps / Actions
         const wchar_t* flabels[3] = { L"All", L"Apps", L"Actions" };
@@ -1282,65 +1596,88 @@ struct ShellApp {
             float fw = (i == 0 ? 48.f : (i == 1 ? 58.f : 72.f)) * dpr;
             bool active = static_cast<int>(searchFilter) == i;
             bool hover = (searchFilterHover == i);
-            D2D1_COLOR_F pbg = active
-                ? D2D1::ColorF(0.08f, 0.48f, 1.00f, 0.88f)
-                : (hover ? th.hoverPill : D2D1::ColorF(darkMode ? 1.f : 0.06f, darkMode ? 1.f : 0.12f, darkMode ? 1.f : 0.24f, 0.08f));
-            FillRound(dc, fx, fy, fw, sg.filterH, sg.filterH * 0.5f, pbg);
+            if (active) {
+                FillGradientBar(dc, fx, fy, fw, sg.filterH, sg.filterH * 0.5f,
+                                D2D1::ColorF(0.14f, 0.62f, 1.00f, 0.90f), D2D1::ColorF(0.06f, 0.40f, 0.94f, 0.90f), true);
+                FillSpecularTop(dc, fx + 1, fy + 1, fw - 2, sg.filterH * 0.5f, sg.filterH * 0.5f, 0.30f);
+            } else {
+                FillRound(dc, fx, fy, fw, sg.filterH, sg.filterH * 0.5f,
+                          hover ? th.hoverPill : D2D1::ColorF(darkMode ? 1.f : 0.06f, darkMode ? 1.f : 0.12f, darkMode ? 1.f : 0.24f, 0.09f));
+            }
             StrokeRound(dc, fx + 0.5f, fy + 0.5f, fw - 1, sg.filterH - 1, sg.filterH * 0.5f,
-                        active ? D2D1::ColorF(1, 1, 1, 0.42f) : th.rim, 1.0f);
+                        active ? D2D1::ColorF(1, 1, 1, 0.50f) : th.rim, 0.9f);
             DrawTxtCentered(dc, flabels[i], gfx.fSmall, fx, fy, fw, sg.filterH,
                             active ? D2D1::ColorF(1, 1, 1, 1) : th.textSecondary);
             fx += fw + 8.f * dpr;
         }
-        DrawTxt(dc, L"Tab to filter", gfx.fMicro, sx + sw - 96 * dpr, fy, 80 * dpr, sg.filterH, th.textMuted);
+        DrawKeycap(dc, L"Tab", sx + sw - 92 * dpr, fy + 4 * dpr, 30 * dpr, 18 * dpr, th);
+        DrawTxt(dc, L"filter", gfx.fMicro, sx + sw - 57 * dpr, fy, 42 * dpr, sg.filterH, th.textMuted);
 
-        // Results
+        // Luminous translucent Liquid-Glass math card (no solid opaque blue slab!)
         float ry = sy + (sg.rowY0 - sg.pad);
         if (!mathResult.empty()) {
-            FillGradientBar(dc, sx + 14 * dpr, ry, sw - 28 * dpr, 46 * dpr, 13.f * dpr,
-                            D2D1::ColorF(0.08f, 0.52f, 1.00f, 0.86f), D2D1::ColorF(0.10f, 0.34f, 0.90f, 0.86f));
-            FillSpecularTop(dc, sx + 15 * dpr, ry + 1 * dpr, sw - 30 * dpr, 24 * dpr, 13.f * dpr, 0.24f);
-            StrokeRound(dc, sx + 14.5f * dpr, ry + 0.5f, sw - 29 * dpr, 45 * dpr, 13.f * dpr, D2D1::ColorF(1, 1, 1, 0.36f), 1.0f);
-            FillRound(dc, sx + 22 * dpr, ry + 9 * dpr, 28 * dpr, 28 * dpr, 8 * dpr, D2D1::ColorF(1, 1, 1, 0.20f));
-            DrawTxtCentered(dc, L"=", gfx.fTitle, sx + 22 * dpr, ry + 9 * dpr, 28 * dpr, 28 * dpr, D2D1::ColorF(1, 1, 1, 1));
-            DrawTxt(dc, mathResult, gfx.fSearch, sx + 60 * dpr, ry + 2 * dpr, sw - 190 * dpr, 42 * dpr, D2D1::ColorF(1, 1, 1, 1));
-            DrawTxt(dc, L"Copy result", gfx.fMicro, sx + sw - 110 * dpr, ry + 2 * dpr, 86 * dpr, 42 * dpr, D2D1::ColorF(0.88f, 0.95f, 1.0f, 0.86f));
-            ry += 52 * dpr;
+            FillGradientBar(dc, sx + 14 * dpr, ry, sw - 28 * dpr, 50 * dpr, 15.f * dpr,
+                            D2D1::ColorF(0.10f, 0.58f, 1.00f, darkMode ? 0.36f : 0.44f),
+                            D2D1::ColorF(0.32f, 0.42f, 0.98f, darkMode ? 0.28f : 0.38f), true);
+            FillSpecularTop(dc, sx + 15 * dpr, ry + 1 * dpr, sw - 30 * dpr, 24 * dpr, 15.f * dpr, 0.28f);
+            StrokeGlassRim(dc, sx + 14.5f * dpr, ry + 0.5f, sw - 29 * dpr, 49 * dpr, 15.f * dpr, 1.15f, true);
+            // Glossy '=' orb
+            FillRound(dc, sx + 23 * dpr, ry + 10 * dpr, 30 * dpr, 30 * dpr, 10 * dpr,
+                      D2D1::ColorF(1, 1, 1, darkMode ? 0.22f : 0.36f));
+            DrawTxtCentered(dc, L"=", gfx.fTitle, sx + 23 * dpr, ry + 10 * dpr, 30 * dpr, 30 * dpr, D2D1::ColorF(1, 1, 1, 1));
+            DrawTxt(dc, mathResult, gfx.fSearchVal, sx + 62 * dpr, ry + 4 * dpr, sw - 210 * dpr, 28 * dpr,
+                    darkMode ? D2D1::ColorF(1, 1, 1, 1) : D2D1::ColorF(0.04f, 0.14f, 0.32f, 1));
+            DrawTxt(dc, L"= " + query, gfx.fMicro, sx + 63 * dpr, ry + 29 * dpr, sw - 210 * dpr, 15 * dpr,
+                    darkMode ? D2D1::ColorF(0.88f, 0.95f, 1.0f, 0.80f) : D2D1::ColorF(0.10f, 0.24f, 0.48f, 0.82f));
+            DrawKeycap(dc, L"Copy", sx + sw - 74 * dpr, ry + 14 * dpr, 50 * dpr, 22 * dpr, th);
+            ry += 56 * dpr;
         }
 
         int rowIdx = 0;
         for (const auto* e : matches) {
-            if (ry + sg.rowH > sy + sh - 30 * dpr) break;
+            if (ry + sg.rowH > sy + sh - 32 * dpr) break;
             bool selected = (rowIdx == searchSel && mathResult.empty());
             bool hovered = (rowIdx == searchHover);
             if (selected || hovered) {
                 D2D1_COLOR_F rbg = selected ? D2D1::ColorF(darkMode ? 1.f : 0.06f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.32f, 0.18f)
                                             : th.hoverPill;
-                FillRound(dc, sx + 14 * dpr, ry, sw - 28 * dpr, sg.rowH - 2 * dpr, 11.f * dpr, rbg);
-                if (selected) StrokeRound(dc, sx + 14.5f * dpr, ry + 0.5f, sw - 29 * dpr, sg.rowH - 3 * dpr, 11.f * dpr, th.rim, 1.0f);
+                FillRound(dc, sx + 14 * dpr, ry, sw - 28 * dpr, sg.rowH - 2 * dpr, 12.f * dpr, rbg);
+                if (selected) StrokeGlassRim(dc, sx + 14.5f * dpr, ry + 0.5f, sw - 29 * dpr, sg.rowH - 3 * dpr, 12.f * dpr, 1.0f, false);
             }
-            // Icon or color-coded badge
+            // Icon or color-coded glossy badge
             float bx = sx + 22 * dpr, by = ry + 6 * dpr, bsz = 26 * dpr;
             ID2D1Bitmap* ibmp = GetSearchEntryIcon(dc, *e);
             if (ibmp) {
                 dc->DrawBitmap(ibmp, D2D1::RectF(bx, by, bx + bsz, by + bsz));
             } else {
-                D2D1_COLOR_F bc = (e->kind == SearchKind::Action) ? D2D1::ColorF(0.46f, 0.30f, 0.96f, 0.90f)
-                                : (e->kind == SearchKind::System) ? D2D1::ColorF(0.28f, 0.38f, 0.52f, 0.90f)
-                                                                  : D2D1::ColorF(0.08f, 0.48f, 0.94f, 0.90f);
-                FillRound(dc, bx, by, bsz, bsz, 7.f * dpr, bc);
+                D2D1_COLOR_F bc = (e->kind == SearchKind::Action) ? D2D1::ColorF(0.48f, 0.30f, 0.98f, 0.92f)
+                                : (e->kind == SearchKind::System) ? D2D1::ColorF(0.30f, 0.42f, 0.56f, 0.92f)
+                                                                  : D2D1::ColorF(0.10f, 0.50f, 0.96f, 0.92f);
+                FillRound(dc, bx, by, bsz, bsz, 7.5f * dpr, bc);
+                FillSpecularTop(dc, bx + 1, by + 1, bsz - 2, bsz * 0.5f, 7.f * dpr, 0.28f);
                 DrawTxtCentered(dc, e->glyph, gfx.fIconSm, bx, by, bsz, bsz, D2D1::ColorF(1, 1, 1, 0.98f));
             }
-            DrawTxt(dc, e->name, gfx.fTitle, sx + 58 * dpr, ry, sw * 0.55f, sg.rowH - 2 * dpr, th.textPrimary);
-            // Kind badge pill on right
-            DrawTxt(dc, e->subtitle, gfx.fMicro, sx + sw - 134 * dpr, ry, 110 * dpr, sg.rowH - 2 * dpr, th.textMuted);
+            DrawTxt(dc, e->name, gfx.fTitle, sx + 58 * dpr, ry, sw * 0.56f, sg.rowH - 2 * dpr, th.textPrimary);
+            // Crisp category pill badge on right
+            float pw = std::max(54.f * dpr, gfx.MeasureTextWidth(e->subtitle, gfx.fKey, 120.f * dpr) + 18.f * dpr);
+            float ppx = sx + sw - pw - 20 * dpr, ppy = ry + (sg.rowH - 20 * dpr) * 0.5f - 1.f;
+            FillRound(dc, ppx, ppy, pw, 18 * dpr, 9 * dpr,
+                      D2D1::ColorF(darkMode ? 1.f : 0.06f, darkMode ? 1.f : 0.14f, darkMode ? 1.f : 0.28f, darkMode ? 0.10f : 0.08f));
+            DrawTxtCentered(dc, e->subtitle, gfx.fKey, ppx, ppy, pw, 18 * dpr, th.textSecondary);
             ry += sg.rowH;
             rowIdx++;
         }
 
-        // Bottom hint strip
-        DrawTxtCentered(dc, L"\u2191\u2193 Navigate  \u00B7  Enter Launch  \u00B7  Tab Filter  \u00B7  Esc Close",
-                        gfx.fMicro, sx + 14 * dpr, sy + sh - 26 * dpr, sw - 28 * dpr, 20 * dpr, th.textMuted);
+        // Bottom hint strip with real mini keycap badges!
+        float hx = sx + 74 * dpr, hy = sy + sh - 26 * dpr;
+        DrawKeycap(dc, L"\u2191\u2193", hx, hy + 1 * dpr, 28 * dpr, 17 * dpr, th); hx += 33 * dpr;
+        DrawTxt(dc, L"Navigate", gfx.fMicro, hx, hy, 52 * dpr, 19 * dpr, th.textSecondary); hx += 58 * dpr;
+        DrawKeycap(dc, L"Enter", hx, hy + 1 * dpr, 38 * dpr, 17 * dpr, th); hx += 43 * dpr;
+        DrawTxt(dc, L"Launch", gfx.fMicro, hx, hy, 44 * dpr, 19 * dpr, th.textSecondary); hx += 50 * dpr;
+        DrawKeycap(dc, L"Tab", hx, hy + 1 * dpr, 28 * dpr, 17 * dpr, th); hx += 33 * dpr;
+        DrawTxt(dc, L"Filter", gfx.fMicro, hx, hy, 36 * dpr, 19 * dpr, th.textSecondary); hx += 42 * dpr;
+        DrawKeycap(dc, L"Esc", hx, hy + 1 * dpr, 28 * dpr, 17 * dpr, th); hx += 33 * dpr;
+        DrawTxt(dc, L"Close", gfx.fMicro, hx, hy, 40 * dpr, 19 * dpr, th.textSecondary);
     }
 
     void RenderSearch(GlassSurface& s, float ox, float oy, float anim) {
@@ -1352,9 +1689,9 @@ struct ShellApp {
         float sx = sg.pad, sy = sg.pad + ySlide, sw = W - sg.pad * 2, sh = H - sg.pad * 2 - 12.f * dpr;
 
         gfx.BeginGlassPass(s);
-        gfx.DrawGlassRect(s, sx, sy, sw, sh, 24.f, ox, oy, dpr, P(), a,
-                          darkMode ? 0.28f : 0.18f, 20.f, 0, 0, 0,
-                          th.panelKit, th.panelStrength, 0.34f, 8.0f);
+        gfx.DrawGlassRect(s, sx, sy, sw, sh, 26.f, ox, oy, dpr, P(), a,
+                          darkMode ? 0.16f : 0.18f, 22.f, 0, 0, 0,
+                          th.panelKit, th.panelStrength, 0.36f, 9.0f);
         gfx.EndGlassPass();
 
         auto* dc = s.d2dCtx;
@@ -1385,8 +1722,9 @@ struct ShellApp {
         query = L"15% of 80";
         searchFilter = SearchFilter::All;
         UpdateSearchResults();
-        stats.cpuPct = 21; stats.ramPct = 44; stats.batteryPct = 89;
+        stats.cpuPct = 21; stats.ramPct = 44; stats.ramUsedGB = 7.1f; stats.ramTotalGB = 16.0f; stats.batteryPct = 89;
         media = { L"Midnight Echoes", L"Spotify", true };
+        mediaProgress = 0.42f;
         vol = 0.72f; brightness = 0.84f;
         activeTitle = L"BLAST UI";
         menuHoverAnim[2] = 0.85f; // Highlight "Panel" pill
@@ -1434,34 +1772,34 @@ struct ShellApp {
         auto th = T();
         gfx.BindGlassPipeline(tmp);
 
-        // 1. Top Menu Bar
+        // 1. Top Menu Bar (smoked glass in dark mode for razor-sharp contrast!)
         float mpx = 12, mpy = 6, mpw = W - 24.f, mph = 30;
-        gfx.DrawGlassRect(tmp, mpx, mpy, mpw, mph, 14.f, 0, 0, 1.f, P(), 0.99f, 0.22f, 12.f, 0, 0, 0, th.menuKit, th.menuStrength, 0.24f, 3.0f);
+        gfx.DrawGlassRect(tmp, mpx, mpy, mpw, mph, 15.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.14f : 0.20f, 12.f, 0, 0, 0, th.menuKit, th.menuStrength, 0.26f, 4.0f);
 
-        // 2. Four Individual Desktop Widgets (left column)
-        gfx.DrawGlassRect(tmp, 26,  56, 240, 110, 22.f, 0, 0, 1.f, P(), 0.99f, 0.22f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.26f, 5.0f);
-        gfx.DrawGlassRect(tmp, 26, 178, 240, 110, 22.f, 0, 0, 1.f, P(), 0.99f, 0.22f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.26f, 5.0f);
-        gfx.DrawGlassRect(tmp, 26, 300, 240, 158, 22.f, 0, 0, 1.f, P(), 0.99f, 0.22f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.26f, 5.0f);
-        gfx.DrawGlassRect(tmp, 26, 470, 240,  86, 22.f, 0, 0, 1.f, P(), 0.99f, 0.22f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.26f, 5.0f);
+        // 2. Four Individual Desktop Widgets (left column — spacious Tahoe proportions!)
+        gfx.DrawGlassRect(tmp, 26,  52, 242, 114, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.14f : 0.18f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.30f, 6.0f);
+        gfx.DrawGlassRect(tmp, 26, 178, 242, 116, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.14f : 0.18f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.30f, 6.0f);
+        gfx.DrawGlassRect(tmp, 26, 306, 242, 168, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.14f : 0.18f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.30f, 6.0f);
+        gfx.DrawGlassRect(tmp, 26, 486, 242,  96, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.14f : 0.18f, 14.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.30f, 6.0f);
 
-        // 3. Quick Panel with separate floating liquid-glass drop tiles (right) — exact height for 12px bottom padding
-        float qpw = 316.f, qph = 468.f, qpx = W - qpw - 26.f, qpy = 56.f;
+        // 3. Quick Panel & Quick Search dark-mode contrast tuning also matches live window
+        float qpw = 316.f, qph = 480.f, qpx = W - qpw - 26.f, qpy = 52.f;
         auto pg = ComputePanelGeom(qpw + 24.f);
         RenderQuickPanelGlass(tmp, qpx, qpy, qpw, qph, 0, 0, 1.0f, pg);
 
         // 4. Quick Search (center)
-        float srw = 540.f, srh = 308.f, srx = (W - srw) * 0.5f - 28.f, sry = 186.f;
+        float srw = 540.f, srh = 316.f, srx = (W - srw) * 0.5f - 28.f, sry = 178.f;
         auto sg = ComputeSearchGeom();
-        gfx.DrawGlassRect(tmp, srx, sry, srw, srh, 24.f, 0, 0, 1.f, P(), 0.99f, 0.28f, 20.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.34f, 8.0f);
+        gfx.DrawGlassRect(tmp, srx, sry, srw, srh, 26.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.16f : 0.18f, 22.f, 0, 0, 0, th.panelKit, th.panelStrength, 0.36f, 9.0f);
 
         // 5. Floating Glass Dock + Speech Bubble Tooltip
         float dw = dock.size() * 48.f + (dock.size() - 1) * 10.f + 16.f + 36.f;
         float dh = 68.f, dx = (W - dw) * 0.5f, dy = H - dh - 14.f;
-        gfx.DrawGlassRect(tmp, dx, dy, dw, dh, 22.f, 0, 0, 1.f, P(), 0.99f, 0.08f, 8.f, 0, 0, 0, th.dockKit, 0.72f, 0.28f, 6.0f);
+        gfx.DrawGlassRect(tmp, dx, dy, dw, dh, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.06f : 0.14f, 10.f, 0, 0, 0, th.dockKit, 0.54f, 0.30f, 7.0f);
         float tipW = 86.f, tipH = 26.f;
         float termCx = dx + 18.f + 2 * 58.f + 24.f;
-        float tipX = termCx - tipW * 0.5f, tipY = dy - tipH - 22.f;
-        gfx.DrawGlassRect(tmp, tipX, tipY, tipW, tipH, 12.f, 0, 0, 1.f, P(), 0.99f, 0.12f, 10.f, 0, 0, 0, th.bubbleKit, 0.78f, 0.22f, 3.0f, 3.0f, 0.f, 6.0f, 1.0f);
+        float tipX = termCx - tipW * 0.5f, tipY = dy - tipH - 28.f;
+        gfx.DrawGlassRect(tmp, tipX, tipY, tipW, tipH, 12.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.12f : 0.22f, 10.f, 0, 0, 0, th.bubbleKit, 0.72f, 0.24f, 3.0f, 3.0f, 0.f, 6.0f, 1.0f);
         gfx.EndGlassPass();
 
         // Draw Direct2D crisp typography & icons on top
@@ -1472,17 +1810,17 @@ struct ShellApp {
         RenderMenuBarContent(tmp, dc, mpx, mpy, mpw, mph, static_cast<float>(W));
 
         SYSTEMTIME st{}; GetLocalTime(&st);
-        DrawClockWidgetContent(dc,    26,  56, 240, 110, st);
-        DrawStatusWidgetContent(dc,   26, 178, 240, 110);
-        DrawCalendarWidgetContent(dc, 26, 300, 240, 158, st);
-        DrawWeatherWidgetContent(dc,  26, 470, 240,  86, L"24\u00B0C", L"Clear sky", L"\uE706", true);
+        DrawClockWidgetContent(dc,    26,  52, 242, 114, st);
+        DrawStatusWidgetContent(dc,   26, 178, 242, 116);
+        DrawCalendarWidgetContent(dc, 26, 306, 242, 168, st);
+        DrawWeatherWidgetContent(dc,  26, 486, 242,  96, L"24\u00B0C", L"Clear sky", L"48% \u00B7 12 km/h", L"\uE706", true);
 
         RenderQuickPanelContent(dc, qpx, qpy, qpw, qph, pg);
         RenderSearchContent(dc, srx, sry, srw, srh, true, sg);
 
         // Dock contents
-        FillSpecularTop(dc, dx + 1, dy + 1, dw - 2, dh * 0.45f, 22.f, 0.14f);
-        StrokeRound(dc, dx + 0.5f, dy + 0.5f, dw - 1, dh - 1, 22.f, th.rim, 1.2f);
+        FillSpecularTop(dc, dx + 1, dy + 1, dw - 2, dh * 0.48f, 24.f, darkMode ? 0.18f : 0.44f);
+        StrokeGlassRim(dc, dx + 0.5f, dy + 0.5f, dw - 1, dh - 1, 24.f, 1.35f, true);
         int pinN = static_cast<int>(pinnedDock.size());
         float cur = dx + 18.f;
         for (int i = 0; i < static_cast<int>(dock.size()); ++i) {
@@ -1492,18 +1830,19 @@ struct ShellApp {
             }
             float sc = (i == 2) ? 1.24f : (i == 1 || i == 3 ? 1.10f : 1.0f);
             float sz = 48.f * sc;
+            float lift = (sc - 1.0f) * 18.f;
             float cx = cur + 24.f;
-            DrawDockIconOrBadge(dc, dock[i], cx - sz * 0.5f, dy + dh - 13.f - sz, sz);
+            DrawDockIconOrBadge(dc, dock[i], cx - sz * 0.5f, dy + dh - 15.f - sz - lift, sz);
             if (dock[i].isActive || dock[i].isFocused) {
                 float dotW = dock[i].isFocused ? 14.f : 5.f;
                 D2D1_COLOR_F dcCol = dock[i].isFocused
-                    ? D2D1::ColorF(0.32f, 0.76f, 1.0f, 1.0f)
-                    : (darkMode ? D2D1::ColorF(1, 1, 1, 0.80f) : D2D1::ColorF(0.08f, 0.18f, 0.36f, 0.68f));
-                FillRound(dc, cx - dotW * 0.5f, dy + dh - 7.5f, dotW, 4.5f, 2.25f, dcCol);
+                    ? D2D1::ColorF(0.36f, 0.80f, 1.0f, 1.0f)
+                    : (darkMode ? D2D1::ColorF(1, 1, 1, 0.80f) : D2D1::ColorF(0.06f, 0.22f, 0.48f, 0.72f));
+                FillRound(dc, cx - dotW * 0.5f, dy + dh - 8.f, dotW, 4.2f, 2.1f, dcCol);
             }
             cur += 58.f;
         }
-        StrokeRound(dc, tipX + 0.5f, tipY + 0.5f, tipW - 1, tipH - 1, 12.f, th.rim, 1.0f);
+        StrokeGlassRim(dc, tipX + 0.5f, tipY + 0.5f, tipW - 1, tipH - 1, 12.f, 1.0f, false);
         DrawTxtCentered(dc, L"Terminal", gfx.fSmall, tipX, tipY, tipW, tipH, th.textPrimary);
 
         dc->EndDraw();
@@ -1544,12 +1883,16 @@ struct ShellApp {
             }
             SafeRel(stage);
         }
+        auto sbit = solidBrushCache.find(tmp.d2dCtx);
+        if (sbit != solidBrushCache.end()) { SafeRel(sbit->second); solidBrushCache.erase(sbit); }
         SafeRel(tmp.d2dTarget); SafeRel(tmp.d2dCtx); SafeRel(tmp.rtv); SafeRel(canvas);
         return ok;
     }
 
     void Cleanup() {
         if (hideTaskbar) SetTaskbarVisible(true);
+        for (auto& kv : solidBrushCache) SafeRel(kv.second);
+        solidBrushCache.clear();
         for (auto& it : pinnedDock) SafeRel(it.bmp);
         for (auto& kv : liveIconCache) SafeRel(kv.second);
         liveIconCache.clear();
@@ -1605,7 +1948,7 @@ LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         else if (x >= slots[5].x && x <= slots[5].x + slots[5].w) g.ToggleSearch();
         else if (x >= slots[6].x && x <= slots[6].x + slots[6].w) { g.audio.ToggleMute(); g.muted = g.audio.IsMuted(); }
         else if (x >= slots[7].x) g.TogglePanel();
-        else if (g.quietMode && x >= static_cast<float>(g.sMenu.w) - 332.f * g.dpr && x < slots[5].x) { g.quietMode = false; }
+        else if (g.quietMode && x >= slots[5].x - 26.f * g.dpr && x < slots[5].x) { g.quietMode = false; }
         return 0;
     }
     case WM_RBUTTONUP: { POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }; ClientToScreen(hwnd, &pt); g.ShowContextMenu(hwnd, pt); return 0; }
@@ -1819,9 +2162,9 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             for (int i = 0; i < 3; ++i) {
                 float bx = pg.innerX + pg.innerW - 94 * g.dpr + i * 28 * g.dpr;
                 if (x >= bx && x <= bx + 26 * g.dpr) {
-                    if (i == 0) SendMediaKey(VK_MEDIA_PREV_TRACK);
-                    else if (i == 1) SendMediaKey(VK_MEDIA_PLAY_PAUSE);
-                    else SendMediaKey(VK_MEDIA_NEXT_TRACK);
+                    if (i == 0) { SendMediaKey(VK_MEDIA_PREV_TRACK); g.mediaProgress = 0.08f; }
+                    else if (i == 1) { SendMediaKey(VK_MEDIA_PLAY_PAUSE); g.mediaPaused = !g.mediaPaused; }
+                    else { SendMediaKey(VK_MEDIA_NEXT_TRACK); g.mediaProgress = 0.04f; }
                     return 0;
                 }
             }
@@ -1871,7 +2214,7 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
         }
         float ry = sg.rowY0;
-        if (!g.mathResult.empty()) ry += 52 * g.dpr;
+        if (!g.mathResult.empty()) ry += 56 * g.dpr;
         if (y >= ry && y < static_cast<float>(g.sSearch.h) - 38 * g.dpr) {
             int idx = static_cast<int>((y - ry) / sg.rowH);
             if (idx >= 0 && idx < static_cast<int>(g.matches.size())) g.searchHover = idx;
@@ -1896,8 +2239,8 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         float ry = sg.rowY0;
         if (!g.mathResult.empty()) {
-            if (y >= ry && y <= ry + 46 * g.dpr) { copyMath(); return 0; }
-            ry += 52 * g.dpr;
+            if (y >= ry && y <= ry + 50 * g.dpr) { copyMath(); return 0; }
+            ry += 56 * g.dpr;
         }
         if (y >= ry && y < static_cast<float>(g.sSearch.h) - 38 * g.dpr) {
             int idx = static_cast<int>((y - ry) / sg.rowH);
@@ -2054,12 +2397,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     mkWidget(g.wCal,     kClsWCal,     L"BLAST UI Calendar");
     mkWidget(g.wWeather, kClsWWeather, L"BLAST UI Weather");
 
-    int panW = g.S(340), panH = g.S(504);
+    int panW = g.S(340), panH = g.S(516);
     HWND hPan = CreateWindowExW(exPop, kClsPanel, L"BLAST UI Quick Panel", WS_POPUP,
                                 g.monX + g.monW - panW - g.S(12), g.monY + g.S(44), panW, panH, nullptr, nullptr, hInst, nullptr);
     g.gfx.CreateSurface(g.sPanel, hPan, static_cast<UINT>(panW), static_cast<UINT>(panH));
 
-    int srW = g.S(580), srH = g.S(388);
+    int srW = g.S(580), srH = g.S(396);
     HWND hSr = CreateWindowExW(exPop, kClsSearch, L"BLAST UI Quick Search", WS_POPUP,
                                g.monX + (g.monW - srW) / 2, g.monY + g.monH / 5, srW, srH, nullptr, nullptr, hInst, nullptr);
     g.gfx.CreateSurface(g.sSearch, hSr, static_cast<UINT>(srW), static_cast<UINT>(srH));
@@ -2084,6 +2427,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         float dt = std::clamp(static_cast<float>(now.QuadPart - g.lastTick.QuadPart) / static_cast<float>(g.freq.QuadPart), 0.f, 0.05f);
         g.lastTick = now;
         g.caretPhase += dt * 1.15f;
+        if (g.media.active && !g.mediaPaused) {
+            g.mediaProgress += dt * 0.012f;
+            if (g.mediaProgress > 1.0f) g.mediaProgress = 0.02f;
+        }
 
         DWORD tick = GetTickCount();
         auto own = g.OwnHwnds();

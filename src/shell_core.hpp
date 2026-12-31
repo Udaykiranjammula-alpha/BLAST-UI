@@ -1,5 +1,5 @@
 #pragma once
-// BLAST UI v4.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
+// BLAST UI v5.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
 // License: MIT (see LICENSE and NOTICE.md).
 // Core utilities: presets, spring physics, math evaluator, calendar math, widget snapping,
 // taskbar safety, Dark Mode, Volume COM, Brightness DDC/CI, Wi-Fi status, Media keys,
@@ -48,7 +48,7 @@ namespace bui {
 
 constexpr wchar_t kAppName[]     = L"BLAST UI";
 constexpr wchar_t kAppFullName[] = L"BLAST UI by Udaykiran Jammula";
-constexpr wchar_t kAppVersion[]  = L"4.0.0";
+constexpr wchar_t kAppVersion[]  = L"5.0.0";
 
 struct GlassPreset {
     const wchar_t* name;
@@ -349,6 +349,78 @@ struct BrightnessControl {
     }
 };
 
+// ---------- Radial Gauge & Battery Helpers ----------
+inline float GaugeSweepDeg(int pct) {
+    return (static_cast<float>(std::clamp(pct, 0, 100)) / 100.0f) * 359.5f;
+}
+
+inline int ClampBatteryPct(int pct) {
+    return std::clamp(pct, 0, 100);
+}
+
+// ---------- Weather Payload Parser (supports "t|cond|hum|wind" or "t|cond") ----------
+struct ParsedWeather {
+    bool ok = false;
+    std::wstring temp;
+    std::wstring cond;
+    std::wstring detail; // e.g. "52% · 12 km/h"
+    std::wstring glyph;
+};
+
+inline std::wstring Utf8ToWide(const std::string& in) {
+    if (in.empty()) return {};
+    int n = MultiByteToWideChar(CP_UTF8, 0, in.c_str(), static_cast<int>(in.size()), nullptr, 0);
+    std::wstring out(std::max(0, n), L'\0');
+    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, in.c_str(), static_cast<int>(in.size()), out.data(), n);
+    return out;
+}
+
+inline ParsedWeather ParseWeatherPayload(const std::string& body) {
+    ParsedWeather pw{};
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (start <= body.size()) {
+        size_t bar = body.find('|', start);
+        std::string tok = (bar == std::string::npos) ? body.substr(start) : body.substr(start, bar - start);
+        while (!tok.empty() && (tok.back() == '\r' || tok.back() == '\n' || tok.back() == ' ')) tok.pop_back();
+        while (!tok.empty() && (tok.front() == ' ' || tok.front() == '\t')) tok.erase(tok.begin());
+        parts.push_back(tok);
+        if (bar == std::string::npos) break;
+        start = bar + 1;
+    }
+    if (parts.size() < 2 || parts[0].empty() || parts[1].empty()) return pw;
+    if (parts[0].size() > 12 || parts[1].size() > 40) return pw;
+    std::string t = parts[0];
+    if (!t.empty() && t[0] == '+') t.erase(t.begin());
+    pw.temp = Utf8ToWide(t);
+    pw.cond = Utf8ToWide(parts[1]);
+    if (parts.size() >= 4 && !parts[2].empty() && !parts[3].empty() && parts[2].size() <= 10 && parts[3].size() <= 16) {
+        pw.detail = Utf8ToWide(parts[2] + " \xC2\xB7 " + parts[3]);
+    } else if (parts.size() >= 3 && !parts[2].empty() && parts[2].size() <= 10) {
+        pw.detail = Utf8ToWide("Humidity " + parts[2]);
+    }
+    std::wstring low = ToLower(pw.cond);
+    if (low.find(L"rain") != std::wstring::npos || low.find(L"drizzle") != std::wstring::npos) pw.glyph = L"\uE9C4";
+    else if (low.find(L"sun") != std::wstring::npos || low.find(L"clear") != std::wstring::npos) pw.glyph = L"\uE706";
+    else if (low.find(L"snow") != std::wstring::npos) pw.glyph = L"\uE9C8";
+    else if (low.find(L"storm") != std::wstring::npos || low.find(L"thunder") != std::wstring::npos) pw.glyph = L"\uE9C6";
+    else pw.glyph = L"\uE753";
+    pw.ok = true;
+    return pw;
+}
+
+// ---------- UWP Duplicate Detection ----------
+// ApplicationFrameHost.exe wraps Settings/Calculator/etc. Match by window title so pinned dock icons never duplicate.
+inline bool MatchesPinnedUwpTitle(const std::wstring& exeLower, const std::wstring& title, const std::wstring& pinnedExeMatch) {
+    if (exeLower != L"applicationframehost.exe") return false;
+    std::wstring low = ToLower(title);
+    if (pinnedExeMatch == L"systemsettings.exe" && (low == L"settings" || low.find(L"windows settings") != std::wstring::npos)) return true;
+    if (pinnedExeMatch == L"calc.exe" && low == L"calculator") return true;
+    if (pinnedExeMatch == L"notepad.exe" && low == L"notepad") return true;
+    if (pinnedExeMatch == L"explorer.exe" && low == L"file explorer") return true;
+    return false;
+}
+
 // ---------- Optional Non-Blocking Weather Widget State ----------
 // Uses a shared state block so a detached WinHTTP request can never touch a destroyed mutex on exit.
 struct WeatherState {
@@ -356,6 +428,7 @@ struct WeatherState {
         std::mutex mtx;
         std::wstring tempText = L"--\u00B0";
         std::wstring condText = L"Offline";
+        std::wstring detailText;
         std::wstring glyph    = L"\uE753"; // Cloud icon
         bool ok = false;
         std::atomic<bool> fetching{ false };
@@ -371,13 +444,13 @@ struct WeatherState {
             std::unique_ptr<std::shared_ptr<Shared>> ptr(static_cast<std::shared_ptr<Shared>*>(param));
             auto st = *ptr;
             std::string body;
-            HINTERNET hSess = WinHttpOpen(L"BLAST-UI/4.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            HINTERNET hSess = WinHttpOpen(L"BLAST-UI/5.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 WinHttpSetTimeouts(hSess, 2000, 2000, 2000, 2500);
                 HINTERNET hConn = WinHttpConnect(hSess, L"wttr.in", INTERNET_DEFAULT_HTTPS_PORT, 0);
                 if (hConn) {
-                    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", L"/?format=%t|%C", nullptr,
+                    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", L"/?format=%t|%C|%h|%w", nullptr,
                                                         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
                     if (hReq) {
                         if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
@@ -402,33 +475,18 @@ struct WeatherState {
             }
             {
                 std::lock_guard<std::mutex> lk(st->mtx);
-                auto bar = body.find('|');
-                if (bar != std::string::npos && bar > 0 && body.size() > bar + 1) {
-                    std::string t = body.substr(0, bar);
-                    std::string c = body.substr(bar + 1);
-                    while (!c.empty() && (c.back() == '\r' || c.back() == '\n' || c.back() == ' ')) c.pop_back();
-                    if (!t.empty() && t[0] == '+') t.erase(t.begin());
-                    if (t.size() <= 12 && c.size() <= 40) {
-                        auto toW = [](const std::string& in) {
-                            int n = MultiByteToWideChar(CP_UTF8, 0, in.c_str(), static_cast<int>(in.size()), nullptr, 0);
-                            std::wstring out(std::max(0, n), L'\0');
-                            if (n > 0) MultiByteToWideChar(CP_UTF8, 0, in.c_str(), static_cast<int>(in.size()), out.data(), n);
-                            return out;
-                        };
-                        st->tempText = toW(t);
-                        st->condText = toW(c);
-                        std::wstring low = ToLower(st->condText);
-                        if (low.find(L"rain") != std::wstring::npos || low.find(L"drizzle") != std::wstring::npos) st->glyph = L"\uE9C4";
-                        else if (low.find(L"sun") != std::wstring::npos || low.find(L"clear") != std::wstring::npos) st->glyph = L"\uE706";
-                        else if (low.find(L"snow") != std::wstring::npos) st->glyph = L"\uE9C8";
-                        else if (low.find(L"storm") != std::wstring::npos || low.find(L"thunder") != std::wstring::npos) st->glyph = L"\uE9C6";
-                        else st->glyph = L"\uE753";
-                        st->ok = true;
-                    }
+                ParsedWeather pw = ParseWeatherPayload(body);
+                if (pw.ok) {
+                    st->tempText = pw.temp;
+                    st->condText = pw.cond;
+                    st->detailText = pw.detail;
+                    st->glyph = pw.glyph;
+                    st->ok = true;
                 } else {
                     st->ok = false;
                     st->tempText = L"--\u00B0";
                     st->condText = L"Offline";
+                    st->detailText.clear();
                     st->glyph = L"\uE753";
                 }
             }
@@ -439,10 +497,11 @@ struct WeatherState {
         else { delete holder; shared->fetching.store(false); }
     }
 
-    void Snapshot(std::wstring& outTemp, std::wstring& outCond, std::wstring& outGlyph, bool& outOk) {
+    void Snapshot(std::wstring& outTemp, std::wstring& outCond, std::wstring& outDetail, std::wstring& outGlyph, bool& outOk) {
         std::lock_guard<std::mutex> lk(shared->mtx);
         outTemp = shared->tempText;
         outCond = shared->condText;
+        outDetail = shared->detailText;
         outGlyph = shared->glyph;
         outOk = shared->ok;
     }
@@ -491,6 +550,8 @@ struct AudioControl {
 struct SysStats {
     int cpuPct = 0;
     int ramPct = 0;
+    float ramUsedGB = 0.0f;
+    float ramTotalGB = 0.0f;
     int batteryPct = -1; // -1 = desktop / no battery
     bool charging = false;
     ULONGLONG lastIdle = 0, lastKernel = 0, lastUser = 0;
@@ -508,7 +569,12 @@ struct SysStats {
             lastIdle = i; lastKernel = k; lastUser = u;
         }
         MEMORYSTATUSEX ms{ sizeof(ms) };
-        if (GlobalMemoryStatusEx(&ms)) ramPct = static_cast<int>(ms.dwMemoryLoad);
+        if (GlobalMemoryStatusEx(&ms)) {
+            ramPct = static_cast<int>(ms.dwMemoryLoad);
+            constexpr double kGB = 1024.0 * 1024.0 * 1024.0;
+            ramTotalGB = static_cast<float>(ms.ullTotalPhys / kGB);
+            ramUsedGB = static_cast<float>((ms.ullTotalPhys - ms.ullAvailPhys) / kGB);
+        }
         SYSTEM_POWER_STATUS sps{};
         if (GetSystemPowerStatus(&sps) && sps.BatteryLifePercent <= 100 && !(sps.BatteryFlag & 128)) {
             batteryPct = sps.BatteryLifePercent;
@@ -868,7 +934,23 @@ inline bool RunCoreSelfTests() {
                     EntryMatchesFilter(act, SearchFilter::Actions) &&
                     !EntryMatchesFilter(act, SearchFilter::Apps);
 
-    return mathOk && calOk && springOk && snapOk && filterOk;
+    bool weatherOk = false;
+    {
+        auto p4 = ParseWeatherPayload("+24\xC2\xB0""C|Clear sky|48%|12 km/h\n");
+        auto p2 = ParseWeatherPayload("19\xC2\xB0""C|Rain");
+        auto pBad = ParseWeatherPayload("error");
+        weatherOk = p4.ok && p4.temp == L"24\u00B0C" && p4.cond == L"Clear sky" && !p4.detail.empty() &&
+                    p2.ok && p2.glyph == L"\uE9C4" && !pBad.ok;
+    }
+
+    bool uwpOk = MatchesPinnedUwpTitle(L"applicationframehost.exe", L"Settings", L"systemsettings.exe") &&
+                 MatchesPinnedUwpTitle(L"applicationframehost.exe", L"Calculator", L"calc.exe") &&
+                 !MatchesPinnedUwpTitle(L"applicationframehost.exe", L"Settings", L"explorer.exe") &&
+                 !MatchesPinnedUwpTitle(L"notepad.exe", L"Settings", L"systemsettings.exe");
+
+    bool gaugeOk = GaugeSweepDeg(-10) == 0.0f && GaugeSweepDeg(120) == 359.5f && ClampBatteryPct(150) == 100;
+
+    return mathOk && calOk && springOk && snapOk && filterOk && weatherOk && uwpOk && gaugeOk;
 }
 
 } // namespace bui

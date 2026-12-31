@@ -1,5 +1,23 @@
 # Changelog — BLAST UI by Udaykiran Jammula
 
+## 5.0.0 — 2026-12-31
+
+### Added
+- **Directional Specular Liquid Glass Rims (`StrokeGlassRim`)**: Replaced uniform flat borders with multi-stop diagonal linear-gradient rims (bright top-left specular, translucent sides, cool ice-cyan caustic bottom-right) plus richer oceanic/indigo/coral fallback silk wallpaper
+- **Custom Glossy Squircle Dock Icons**: Bespoke layered Direct2D artwork for **Settings** (anodized brushed-aluminum gear), **Search** (sapphire glass lens with reflection sheen), and **Quick Panel** (royal violet Control Center with twin mini toggle switches), plus subtle grounded icon shadows and extra indicator-dot clearance on magnified hover
+- **3-Ring Radial System Status Gauges**: Replaced skinny horizontal bars with rounded-cap Direct2D `ID2D1PathGeometry` circular arcs for `CPU`, `RAM` (with live `used/total GB` readout), and `BAT` (or `UPTIME` on desktop AC power)
+- **Redesigned Quick Panel v5.0**: Added `v5.0` glass pill badge, chevron hint on `Glass Style`, live animated **Now Playing** progress bar, **collision-free Brightness (sun-gold) & Sound (sky-blue) capsule sliders** with sculpted thumb knobs & right-aligned tabular percentages, and icon-badged bottom action pills with refined translucent ruby glass `Quit` button
+- **Redesigned Quick Search v5.0**: Replaced opaque solid blue math bar with a **luminous frosted sapphire Liquid-Glass card** (`12` + `= 15% of 80` subtitle + `Copy` keycap), crisp category pill badges on every row, and real mini keyboard keycap badges (`↑↓`, `Enter`, `Tab`, `Esc`) in the footer
+- **Clock, Calendar & Weather Widget Polish**: Centered frosted date pill on Clock, `THU 31` pill + muted weekend columns + glowing circular today badge on Calendar, and right-aligned green dot `Live` indicator + radial solar halo + humidity/wind detail line (`%t|%C|%h|%w`) on Weather
+- **Menu Bar Polish**: Glossy squircle `B` prism mark, right-to-left anchored layout, **real drawn Battery glyph** with charge-level colors, subtle vertical divider before clock, and active highlight pills for open Search/Panel
+- **Expanded `--self-test` Suite**: Added assertions for `ParseWeatherPayload` (4-field, 2-field, malformed), `MatchesPinnedUwpTitle`, `GaugeSweepDeg`, and `ClampBatteryPct`
+
+### Fixed
+- **UWP duplicate dock entry**: Matched `ApplicationFrameHost.exe` titles (`Settings`, `Calculator`, etc.) via `MatchesPinnedUwpTitle()` so opening Windows Settings no longer creates a duplicate icon in the dock
+- **Per-frame Direct2D brush churn**: Added cached `ID2D1SolidColorBrush` per `ID2D1DeviceContext` (`solidBrushCache`, properly released in `SavePreviewBmp` and `Cleanup`)
+- **Dark Mode Quick Panel contrast**: Switched Dark Mode inactive tiles & cards to smoked obsidian tinted glass so white labels stay razor-sharp over bright wallpaper ribbons
+- **Quick Search glyph readability**: Replaced tiny `↵` glyphs inside keycaps with crisp `Copy` and `Enter` text
+
 ## 4.0.0 — 2026-12-31
 
 ### Added

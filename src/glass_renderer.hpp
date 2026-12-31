@@ -1,5 +1,5 @@
 #pragma once
-// BLAST UI v4.0 by Udaykiran Jammula — Direct3D 11 + Direct2D + DirectWrite + DXGI Capture
+// BLAST UI v5.0 by Udaykiran Jammula — Direct3D 11 + Direct2D + DirectWrite + DXGI Capture
 // Uses the MIT-licensed shader/glass.hlsl (derived from BubuOS, Copyright (c) 2026 hellomyfriend19).
 
 #include "shell_core.hpp"
@@ -64,8 +64,15 @@ struct GlassSurface {
     ID3D11RenderTargetView* rtv = nullptr;
     ID2D1DeviceContext* d2dCtx = nullptr;
     ID2D1Bitmap1* d2dTarget = nullptr;
+    ID2D1SolidColorBrush* solid = nullptr;
     IDCompositionTarget* compTarget = nullptr;
     IDCompositionVisual* visual = nullptr;
+
+    ID2D1SolidColorBrush* Solid(D2D1_COLOR_F col) {
+        if (!solid && d2dCtx) d2dCtx->CreateSolidColorBrush(col, &solid);
+        if (solid) solid->SetColor(col);
+        return solid;
+    }
 
     void ReleaseTarget() {
         if (d2dCtx) d2dCtx->SetTarget(nullptr);
@@ -75,6 +82,7 @@ struct GlassSurface {
     }
     void ReleaseAll() {
         ReleaseTarget();
+        SafeRel(solid);
         SafeRel(visual);
         SafeRel(compTarget);
         SafeRel(d2dCtx);
@@ -91,6 +99,7 @@ struct ShellGfx {
     ID2D1Device* d2dDev = nullptr;
     IDWriteFactory* dwrite = nullptr;
     IWICImagingFactory* wic = nullptr;
+    ID2D1StrokeStyle* roundCap = nullptr;
 
     ID3D11VertexShader* vsGlass = nullptr;
     ID3D11PixelShader*  psGlass = nullptr;
@@ -114,7 +123,8 @@ struct ShellGfx {
                       *fDate = nullptr, *fTitle = nullptr, *fBody = nullptr,
                       *fSmall = nullptr, *fMicro = nullptr, *fSearch = nullptr,
                       *fTemp = nullptr, *fIcon = nullptr, *fIconSm = nullptr,
-                      *fIconLg = nullptr;
+                      *fIconLg = nullptr, *fStatNum = nullptr, *fKey = nullptr,
+                      *fSearchVal = nullptr;
 
     std::wstring shaderPath, shaderStatus = L"DXBC CSO", gpuName = L"Direct3D 11";
     FILETIME lastShaderTime{};
@@ -164,6 +174,10 @@ struct ShellGfx {
         if (FAILED(d2dFactory->CreateDevice(dxgiDev, &d2dDev))) { dxgiDev->Release(); return false; }
         dxgiDev->Release();
 
+        D2D1_STROKE_STYLE_PROPERTIES ssp = D2D1::StrokeStyleProperties(
+            D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
+        d2dFactory->CreateStrokeStyle(&ssp, nullptr, 0, &roundCap);
+
         if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&dwrite)))) return false;
         CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
 
@@ -177,19 +191,22 @@ struct ShellGfx {
                 (*fmt)->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             }
         };
-        mkFont(&fMenu,     13.0f, DWRITE_FONT_WEIGHT_MEDIUM);
-        mkFont(&fMenuBold, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        mkFont(&fClock,    44.0f, DWRITE_FONT_WEIGHT_LIGHT,     DWRITE_TEXT_ALIGNMENT_CENTER);
-        mkFont(&fTemp,     30.0f, DWRITE_FONT_WEIGHT_LIGHT,     DWRITE_TEXT_ALIGNMENT_LEADING);
-        mkFont(&fDate,     13.5f, DWRITE_FONT_WEIGHT_MEDIUM,    DWRITE_TEXT_ALIGNMENT_CENTER);
-        mkFont(&fTitle,    14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        mkFont(&fBody,     12.5f, DWRITE_FONT_WEIGHT_NORMAL);
-        mkFont(&fSmall,    11.5f, DWRITE_FONT_WEIGHT_MEDIUM);
-        mkFont(&fMicro,    10.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        mkFont(&fSearch,   19.0f, DWRITE_FONT_WEIGHT_NORMAL);
-        mkFont(&fIcon,     14.0f, DWRITE_FONT_WEIGHT_NORMAL,    DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
-        mkFont(&fIconSm,   11.5f, DWRITE_FONT_WEIGHT_NORMAL,    DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
-        mkFont(&fIconLg,   26.0f, DWRITE_FONT_WEIGHT_NORMAL,    DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
+        mkFont(&fMenu,      13.0f, DWRITE_FONT_WEIGHT_MEDIUM);
+        mkFont(&fMenuBold,  13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        mkFont(&fClock,     48.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fTemp,      33.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_LEADING);
+        mkFont(&fDate,      12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fTitle,     14.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        mkFont(&fBody,      12.5f, DWRITE_FONT_WEIGHT_NORMAL);
+        mkFont(&fSmall,     11.5f, DWRITE_FONT_WEIGHT_MEDIUM);
+        mkFont(&fMicro,     10.0f, DWRITE_FONT_WEIGHT_BOLD);
+        mkFont(&fKey,       10.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fStatNum,   13.0f, DWRITE_FONT_WEIGHT_BOLD,       DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fSearch,    18.5f, DWRITE_FONT_WEIGHT_NORMAL);
+        mkFont(&fSearchVal, 22.0f, DWRITE_FONT_WEIGHT_BOLD);
+        mkFont(&fIcon,      14.5f, DWRITE_FONT_WEIGHT_NORMAL,     DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
+        mkFont(&fIconSm,    11.5f, DWRITE_FONT_WEIGHT_NORMAL,     DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
+        mkFont(&fIconLg,    26.0f, DWRITE_FONT_WEIGHT_NORMAL,     DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
 
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = sizeof(GlassCB); bd.Usage = D3D11_USAGE_DYNAMIC;
@@ -257,7 +274,7 @@ struct ShellGfx {
         return SUCCEEDED(dev->CreateShaderResourceView(texDesktop, nullptr, &srvDesktop));
     }
 
-    // Rich liquid-glass wallpaper (used for --self-test, --preview-shot, or when DXGI dup unavailable)
+    // Rich liquid-glass wallpaper (macOS Tahoe-inspired luminous azure/indigo/coral silk waves)
     void FillFallbackDesktop(float phase) {
         if (!texDesktop) return;
         UINT w = deskW, h = deskH;
@@ -267,32 +284,39 @@ struct ShellGfx {
             float ny = static_cast<float>(y) / std::max(1u, h - 1);
             for (UINT x = 0; x < w; ++x) {
                 float nx = static_cast<float>(x) / std::max(1u, w - 1);
-                float t = 0.50f * nx + 0.50f * ny;
-                float r = 10.f + (26.f - 10.f) * t;
-                float g = 28.f + (76.f - 28.f) * t;
-                float b = 68.f + (142.f - 68.f) * t;
+                float t = 0.45f * nx + 0.55f * ny;
+                // Deeper oceanic base gives glass panels dramatic luminous contrast
+                float r = 7.f  + (22.f  - 7.f)  * t;
+                float g = 22.f + (58.f  - 22.f) * t;
+                float b = 62.f + (132.f - 62.f) * t;
                 auto orb = [&](float cx, float cy, float rad, float cr, float cg, float cb, float s) {
                     float dx = (nx - cx) * aspect, dy = ny - cy;
                     float e = expf(-(dx * dx + dy * dy) / (rad * rad)) * s;
                     r += cr * e; g += cg * e; b += cb * e;
                 };
-                orb(0.14f + 0.03f * sinf(phase * 0.4f), 0.22f, 0.46f,  64, 198, 248, 0.80f);
-                orb(0.86f - 0.03f * cosf(phase * 0.3f), 0.26f, 0.48f, 198, 118, 255, 0.62f);
-                orb(0.78f, 0.78f, 0.54f, 255, 146, 112, 0.78f);
-                orb(0.28f, 0.86f, 0.46f,  68, 224, 196, 0.60f);
-                orb(0.50f, 0.46f, 0.42f,  96, 152, 255, 0.42f);
-                // Dual sweeping luminous ribbons make lens refraction clearly visible through every glass surface
-                float wave1 = 0.48f + 0.12f * sinf(nx * 5.0f + phase) + 0.04f * cosf(nx * 10.5f);
-                float rib1 = expf(-powf((ny - wave1) * 14.0f, 2.0f)) * 0.40f;
-                float wave2 = 0.64f - 0.09f * cosf(nx * 4.4f - phase * 0.8f);
-                float rib2 = expf(-powf((ny - wave2) * 18.0f, 2.0f)) * 0.26f;
-                r += 235.f * rib1 + 140.f * rib2;
-                g += 242.f * rib1 + 215.f * rib2;
-                b += 255.f * rib1 + 255.f * rib2;
-                // Subtle diagonal glass caustic lines
-                float diag = sinf((nx * 18.0f + ny * 9.0f) + phase) * 0.5f + 0.5f;
-                float sheen = powf(diag, 10.0f) * 14.0f;
-                r += sheen * 0.7f; g += sheen * 0.9f; b += sheen;
+                orb(0.10f + 0.02f * sinf(phase * 0.4f), 0.16f, 0.48f,  34, 188, 255, 0.90f);
+                orb(0.88f - 0.02f * cosf(phase * 0.3f), 0.22f, 0.50f, 168,  86, 255, 0.78f);
+                orb(0.76f, 0.84f, 0.54f, 255, 118, 138, 0.82f);
+                orb(0.24f, 0.88f, 0.48f,  32, 228, 198, 0.74f);
+                orb(0.50f, 0.44f, 0.40f,  58, 132, 255, 0.48f);
+                // Crisp silk ribbons so refraction bending & chromatic rim shine unmistakably through every glass panel
+                float wave1 = 0.46f + 0.13f * sinf(nx * 5.2f + phase) + 0.035f * cosf(nx * 11.0f);
+                float rib1 = expf(-powf((ny - wave1) * 16.0f, 2.0f)) * 0.48f;
+                float wave2 = 0.62f - 0.10f * cosf(nx * 4.6f - phase * 0.8f);
+                float rib2 = expf(-powf((ny - wave2) * 20.0f, 2.0f)) * 0.34f;
+                float wave3 = 0.28f + 0.07f * sinf(nx * 3.8f - phase * 0.5f);
+                float rib3 = expf(-powf((ny - wave3) * 22.0f, 2.0f)) * 0.24f;
+                r += 245.f * rib1 + 108.f * rib2 + 120.f * rib3;
+                g += 246.f * rib1 + 218.f * rib2 + 236.f * rib3;
+                b += 255.f * rib1 + 255.f * rib2 + 255.f * rib3;
+                // Subtle diagonal glass caustic filaments
+                float diag = sinf((nx * 20.0f + ny * 10.0f) + phase) * 0.5f + 0.5f;
+                float sheen = powf(diag, 12.0f) * 18.0f;
+                r += sheen * 0.68f; g += sheen * 0.90f; b += sheen;
+                // Slight vignette around corners for cinema-grade depth
+                float vx = nx - 0.5f, vy = ny - 0.5f;
+                float vig = 1.0f - 0.18f * (vx * vx + vy * vy) * 2.2f;
+                r *= vig; g *= vig; b *= vig;
                 size_t idx = (static_cast<size_t>(y) * w + x) * 4;
                 buf[idx + 0] = static_cast<uint8_t>(std::clamp(b, 0.f, 255.f));
                 buf[idx + 1] = static_cast<uint8_t>(std::clamp(g, 0.f, 255.f));
@@ -573,9 +597,11 @@ struct ShellGfx {
     }
 
     void Cleanup() {
+        SafeRel(fSearchVal); SafeRel(fKey); SafeRel(fStatNum);
         SafeRel(fIconLg); SafeRel(fIconSm); SafeRel(fIcon); SafeRel(fTemp);
         SafeRel(fSearch); SafeRel(fMicro); SafeRel(fSmall); SafeRel(fBody);
         SafeRel(fTitle); SafeRel(fDate); SafeRel(fClock); SafeRel(fMenuBold); SafeRel(fMenu);
+        SafeRel(roundCap);
         SafeRel(srvSdf); SafeRel(texSdf);
         SafeRel(srvDesktop); SafeRel(texDesktop);
         SafeRel(dup);
