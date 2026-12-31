@@ -1,5 +1,5 @@
 #pragma once
-// BLAST UI v6.0.0 by Udaykiran Jammula — Direct3D 11 + Direct2D + DirectWrite + DXGI Capture
+// BLAST UI v7.0.0 by Udaykiran Jammula — Direct3D 11 + Direct2D + DirectWrite + DXGI Capture
 // Uses the MIT-licensed shader/glass.hlsl (derived from BubuOS, Copyright (c) 2026 hellomyfriend19).
 
 #include "shell_core.hpp"
@@ -124,7 +124,7 @@ struct ShellGfx {
     float fontScale = 1.0f;
 
     // Shared DirectWrite fonts
-    IDWriteTextFormat *fMenu = nullptr, *fMenuBold = nullptr, *fClock = nullptr,
+    IDWriteTextFormat *fMenu = nullptr, *fMenuBold = nullptr, *fClock = nullptr, *fClockSm = nullptr,
                       *fDate = nullptr, *fTitle = nullptr, *fBody = nullptr,
                       *fSmall = nullptr, *fMicro = nullptr, *fDetail = nullptr,
                       *fSearch = nullptr, *fTemp = nullptr, *fIcon = nullptr,
@@ -139,7 +139,7 @@ struct ShellGfx {
         SafeRel(fSearchVal); SafeRel(fKey); SafeRel(fStatNum);
         SafeRel(fIconLg); SafeRel(fIconSm); SafeRel(fIcon); SafeRel(fTemp);
         SafeRel(fSearch); SafeRel(fDetail); SafeRel(fMicro); SafeRel(fSmall); SafeRel(fBody);
-        SafeRel(fTitle); SafeRel(fDate); SafeRel(fClock); SafeRel(fMenuBold); SafeRel(fMenu);
+        SafeRel(fTitle); SafeRel(fDate); SafeRel(fClockSm); SafeRel(fClock); SafeRel(fMenuBold); SafeRel(fMenu);
     }
 
     void CreateFonts(float scale) {
@@ -160,6 +160,7 @@ struct ShellGfx {
         mkFont(&fMenu,      13.0f, DWRITE_FONT_WEIGHT_MEDIUM);
         mkFont(&fMenuBold,  13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         mkFont(&fClock,     46.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fClockSm,   29.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
         mkFont(&fTemp,      32.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_LEADING);
         mkFont(&fDate,      12.2f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
         mkFont(&fTitle,     14.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);

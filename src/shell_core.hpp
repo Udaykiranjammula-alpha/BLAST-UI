@@ -1,10 +1,11 @@
 #pragma once
-// BLAST UI v6.0.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
+// BLAST UI v7.0.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
 // License: MIT (see LICENSE and NOTICE.md).
-// Core utilities: presets, shared widget geometry, spring physics, math evaluator, calendar math,
-// widget snapping, persistent INI settings, taskbar safety, Dark Mode, Volume COM, Brightness DDC/CI,
-// Wi-Fi status, Media keys, async Weather, running window enumeration, system stats,
-// Start Menu deduplication, relevance-ranked search, and hit-test helpers.
+// Core utilities: presets, optics clamping, shared geometry (widgets/panel/search/settings/calendar),
+// spring physics, math evaluator, calendar math & navigation, clock/temp formatting, city URL encoding,
+// semver compare, widget snapping, persistent INI settings, auto-start registry, taskbar safety, Dark Mode,
+// Volume COM, Brightness DDC/CI, Wi-Fi status, Media keys, async Weather & Update Check,
+// running window enumeration, system stats, Start Menu deduplication, relevance-ranked search, hit-test helpers.
 
 #ifndef UNICODE
 #define UNICODE
@@ -50,10 +51,10 @@ namespace bui {
 
 constexpr wchar_t kAppName[]     = L"BLAST UI";
 constexpr wchar_t kAppFullName[] = L"BLAST UI by Udaykiran Jammula";
-constexpr wchar_t kAppVersion[]  = L"6.0.0";
+constexpr wchar_t kAppVersion[]  = L"7.0.0";
 
 // ---------- Shared Single-Source-of-Truth Logical Geometry ----------
-// Live windows, RenderWidgetWin(), SavePreviewBmp(), and --self-test ALL use these exact values.
+// Live windows, Render*(), SavePreviewBmp(), and --self-test ALL use these exact values.
 constexpr float kWidgetPadLogical     = 10.0f;
 constexpr float kWidgetGapLogical     = 12.0f; // visible glass-to-glass gap
 constexpr float kWidgetClockW         = 248.0f;
@@ -70,10 +71,170 @@ constexpr float kPanelPadLogical      = 12.0f;
 constexpr float kSearchWinW           = 580.0f;
 constexpr float kSearchWinH           = 396.0f;
 constexpr float kSearchPadLogical     = 12.0f;
+constexpr float kSettingsWinW         = 548.0f;
+constexpr float kSettingsWinH         = 536.0f;
+constexpr float kSettingsPadLogical   = 12.0f;
+constexpr float kCalPopWinW           = 308.0f;
+constexpr float kCalPopWinH           = 334.0f;
+constexpr float kCalPopPadLogical     = 12.0f;
 constexpr float kMenuBarHLogical      = 38.0f;
 constexpr float kDockSurfaceHLogical  = 148.0f;
 constexpr float kDockPillHLogical     = 68.0f;
 constexpr float kDockPadXLogical      = 22.0f;
+
+// ---------- Custom Optics Override Defaults & Clamping ----------
+constexpr float kOptRefMin = 0.50f, kOptRefMax = 5.00f;
+constexpr float kOptBlurMin = 0.0f, kOptBlurMax = 32.0f;
+constexpr float kOptTintMin = 0.02f, kOptTintMax = 0.85f;
+constexpr float kOptEdgeMin = 1.0f, kOptEdgeMax = 18.0f;
+constexpr float kDockScaleMin = 0.75f, kDockScaleMax = 1.35f;
+constexpr float kDefaultOptBlurAnchor = 12.0f;
+constexpr float kDefaultOptTintAnchor = 0.34f;
+
+struct OpticsParams {
+    float refraction = 3.30f;
+    float blur       = 12.0f;
+    float tint       = 0.34f;
+    float edge       = 9.5f;
+};
+
+constexpr OpticsParams kPresetOptics[4] = {
+    { 2.25f,  6.0f, 0.18f,  5.5f }, // Clear
+    { 3.30f, 12.0f, 0.34f,  9.5f }, // Liquid
+    { 1.45f, 22.0f, 0.58f,  8.0f }, // Frosted
+    { 3.90f,  4.0f, 0.14f, 13.0f }, // Prism
+};
+
+inline OpticsParams ClampOptics(OpticsParams o) {
+    o.refraction = std::clamp(o.refraction, kOptRefMin, kOptRefMax);
+    o.blur       = std::clamp(o.blur,       kOptBlurMin, kOptBlurMax);
+    o.tint       = std::clamp(o.tint,       kOptTintMin, kOptTintMax);
+    o.edge       = std::clamp(o.edge,       kOptEdgeMin, kOptEdgeMax);
+    return o;
+}
+
+inline float ScaleOpticsBlur(float surfaceBias, const OpticsParams& o) {
+    float b = std::clamp(o.blur, kOptBlurMin, kOptBlurMax);
+    return std::clamp(b * (surfaceBias / kDefaultOptBlurAnchor), 0.0f, 32.0f);
+}
+
+inline float ScaleOpticsTint(float baseDark, float baseLight, bool isDark, const OpticsParams& o) {
+    float base = isDark ? baseDark : baseLight;
+    float t = std::clamp(o.tint, kOptTintMin, kOptTintMax);
+    return std::clamp(base * (t / kDefaultOptTintAnchor), 0.02f, 0.88f);
+}
+
+// ---------- Clock & Temperature Formatting ----------
+inline std::wstring FormatClockTime(int hour, int minute, int second, bool use24h, bool showSeconds) {
+    wchar_t buf[32]{};
+    hour = std::clamp(hour, 0, 23);
+    minute = std::clamp(minute, 0, 59);
+    second = std::clamp(second, 0, 59);
+    if (use24h) {
+        if (showSeconds) swprintf_s(buf, L"%02d:%02d:%02d", hour, minute, second);
+        else             swprintf_s(buf, L"%02d:%02d", hour, minute);
+    } else {
+        int h12 = hour % 12;
+        if (h12 == 0) h12 = 12;
+        const wchar_t* ampm = (hour < 12) ? L"AM" : L"PM";
+        if (showSeconds) swprintf_s(buf, L"%d:%02d:%02d %s", h12, minute, second, ampm);
+        else             swprintf_s(buf, L"%d:%02d %s", h12, minute, ampm);
+    }
+    return buf;
+}
+
+inline std::wstring FormatMenuBarClock(const SYSTEMTIME& st, bool use24h, bool showSeconds) {
+    static const wchar_t* days[] = { L"Sun",L"Mon",L"Tue",L"Wed",L"Thu",L"Fri",L"Sat" };
+    static const wchar_t* mons[] = { L"",L"Jan",L"Feb",L"Mar",L"Apr",L"May",L"Jun",L"Jul",L"Aug",L"Sep",L"Oct",L"Nov",L"Dec" };
+    int d = std::clamp<int>(st.wDayOfWeek, 0, 6);
+    int m = std::clamp<int>(st.wMonth, 1, 12);
+    return std::wstring(days[d]) + L" " + mons[m] + L" " + std::to_wstring(st.wDay) +
+           L"  " + FormatClockTime(st.wHour, st.wMinute, st.wSecond, use24h, showSeconds);
+}
+
+inline std::wstring ConvertWeatherTemp(const std::wstring& rawTemp, bool wantFahrenheit) {
+    if (rawTemp.empty() || rawTemp.find(L"--") != std::wstring::npos) return rawTemp;
+    wchar_t* endPtr = nullptr;
+    double val = std::wcstod(rawTemp.c_str(), &endPtr);
+    if (endPtr == rawTemp.c_str() || !std::isfinite(val)) return rawTemp;
+    bool srcIsF = (rawTemp.find(L'F') != std::wstring::npos || rawTemp.find(L'f') != std::wstring::npos);
+    bool srcIsC = (rawTemp.find(L'C') != std::wstring::npos || rawTemp.find(L'c') != std::wstring::npos);
+    if (!srcIsF && !srcIsC) srcIsC = true; // default assume Celsius from wttr.in metric
+    double c = srcIsF ? ((val - 32.0) * 5.0 / 9.0) : val;
+    double out = wantFahrenheit ? (c * 9.0 / 5.0 + 32.0) : c;
+    long rounded = static_cast<long>(std::lround(out));
+    wchar_t buf[32]{};
+    swprintf_s(buf, L"%ld\u00B0%c", rounded, wantFahrenheit ? L'F' : L'C');
+    return buf;
+}
+
+inline std::wstring UrlEncodeUtf8(const std::wstring& input) {
+    if (input.empty()) return {};
+    int needed = WideCharToMultiByte(CP_UTF8, 0, input.c_str(), static_cast<int>(input.size()), nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) return {};
+    std::string utf8(needed, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, input.c_str(), static_cast<int>(input.size()), utf8.data(), needed, nullptr, nullptr);
+    std::wstring out;
+    out.reserve(utf8.size() * 2);
+    static const wchar_t kHex[] = L"0123456789ABCDEF";
+    for (unsigned char c : utf8) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            out.push_back(static_cast<wchar_t>(c));
+        } else {
+            out.push_back(L'%');
+            out.push_back(kHex[(c >> 4) & 0xF]);
+            out.push_back(kHex[c & 0xF]);
+        }
+    }
+    return out;
+}
+
+// Parse X.Y.Z from a string (tolerates leading 'v'/'V' and trailing whitespace/hash like version.txt).
+inline bool ParseSemver(const std::wstring& raw, int& maj, int& min, int& pat) {
+    maj = min = pat = 0;
+    size_t i = 0;
+    while (i < raw.size() && (raw[i] == L' ' || raw[i] == L'\t' || raw[i] == L'\r' || raw[i] == L'\n')) ++i;
+    if (i < raw.size() && (raw[i] == L'v' || raw[i] == L'V')) ++i;
+    auto readNum = [&](int& out) -> bool {
+        if (i >= raw.size() || !std::iswdigit(raw[i])) return false;
+        long v = 0;
+        while (i < raw.size() && std::iswdigit(raw[i])) {
+            v = v * 10 + (raw[i] - L'0');
+            if (v > 999999) return false;
+            ++i;
+        }
+        out = static_cast<int>(v);
+        return true;
+    };
+    if (!readNum(maj)) return false;
+    if (i >= raw.size() || raw[i] != L'.') return false;
+    ++i;
+    if (!readNum(min)) return false;
+    if (i < raw.size() && raw[i] == L'.') {
+        ++i;
+        if (!readNum(pat)) return false;
+    }
+    return true;
+}
+
+// Returns -1 if a < b, 0 if a == b, +1 if a > b. Returns -2 if either string is invalid semver.
+inline int CompareSemver(const std::wstring& a, const std::wstring& b) {
+    int a1, a2, a3, b1, b2, b3;
+    if (!ParseSemver(a, a1, a2, a3) || !ParseSemver(b, b1, b2, b3)) return -2;
+    if (a1 != b1) return a1 < b1 ? -1 : 1;
+    if (a2 != b2) return a2 < b2 ? -1 : 1;
+    if (a3 != b3) return a3 < b3 ? -1 : 1;
+    return 0;
+}
+
+// ---------- Calendar Month Navigation Helper ----------
+inline void ShiftYearMonth(int& year, int& month, int delta) {
+    int total = year * 12 + (month - 1) + delta;
+    if (total < 12) total = 12; // clamp year >= 1
+    year = total / 12;
+    month = (total % 12) + 1;
+}
 
 // Exact rounded-rect hit-test used for WM_NCHITTEST -> HTTRANSPARENT click-through air.
 inline bool PointInRoundRect(float px, float py, float rx, float ry, float rw, float rh, float rad) {
@@ -166,8 +327,77 @@ inline bool CheckWidgetLayoutNoClip(float dpr) {
     return clockOk && statusOk && calOk && weatherOk;
 }
 
+// ---------- Settings Window & Calendar Popover Layout Validators ----------
+struct SettingsContentBounds {
+    float hdrTop, hdrH, tabsTop, tabsH, bodyTop, bodyBottom, footerTop, footerH;
+};
+
+inline SettingsContentBounds GetSettingsContentBounds(float dpr) {
+    SettingsContentBounds b{};
+    float ch = (kSettingsWinH - kSettingsPadLogical * 2.0f - 12.0f) * dpr;
+    b.hdrTop = 14.0f * dpr;
+    b.hdrH = 30.0f * dpr;
+    b.tabsTop = 52.0f * dpr;
+    b.tabsH = 32.0f * dpr;
+    b.bodyTop = 94.0f * dpr;
+    b.footerH = 52.0f * dpr;
+    b.footerTop = ch - b.footerH - 12.0f * dpr;
+    b.bodyBottom = b.footerTop - 10.0f * dpr;
+    return b;
+}
+
+inline bool CheckSettingsLayoutNoClip(float dpr) {
+    auto b = GetSettingsContentBounds(dpr);
+    float cw = (kSettingsWinW - kSettingsPadLogical * 2.0f) * dpr;
+    float ch = (kSettingsWinH - kSettingsPadLogical * 2.0f - 12.0f) * dpr;
+    bool chromeOk = (cw >= 480.0f * dpr) &&
+                    (b.hdrTop + b.hdrH + 6.0f * dpr <= b.tabsTop) &&
+                    (b.tabsTop + b.tabsH + 8.0f * dpr <= b.bodyTop) &&
+                    (b.footerTop + b.footerH + 8.0f * dpr <= ch);
+    float bodyH = b.bodyBottom - b.bodyTop;
+    // Tab 0 (Optics): presets(40) + gap(10) + 4 sliders(4*46=184) + gap(10) + dark toggle(36) + gap(10) + action row(34) = 324
+    bool opticsOk = (324.0f * dpr <= bodyH);
+    // Tab 1 (Dock & Shell): dock size card(54) + 3 toggles(3*48=144) + 3 gaps(3*10=30) = 228
+    bool dockOk = (228.0f * dpr <= bodyH);
+    // Tab 2 (Clock & Widgets): 3 toggles(3*38=114) + city input(40) + 4 widget chips(36) + reset row(34) + gaps(5*9=45) = 269
+    bool clockOk = (269.0f * dpr <= bodyH);
+    return chromeOk && opticsOk && dockOk && clockOk;
+}
+
+struct CalPopoverContentBounds {
+    float hdrTop, hdrH, dowTop, dowH, row0Top, rowStep, rowH, footerTop, footerH;
+};
+
+inline CalPopoverContentBounds GetCalPopoverContentBounds(float dpr) {
+    CalPopoverContentBounds b{};
+    float ch = (kCalPopWinH - kCalPopPadLogical * 2.0f - 12.0f) * dpr;
+    b.hdrTop = 14.0f * dpr;
+    b.hdrH = 26.0f * dpr;
+    b.dowTop = 48.0f * dpr;
+    b.dowH = 18.0f * dpr;
+    b.row0Top = 70.0f * dpr;
+    b.rowStep = 28.0f * dpr;
+    b.rowH = 24.0f * dpr;
+    b.footerH = 44.0f * dpr;
+    b.footerTop = ch - b.footerH - 12.0f * dpr;
+    return b;
+}
+
+inline bool CheckCalendarPopoverLayoutNoClip(float dpr) {
+    auto b = GetCalPopoverContentBounds(dpr);
+    float cw = (kCalPopWinW - kCalPopPadLogical * 2.0f) * dpr;
+    float ch = (kCalPopWinH - kCalPopPadLogical * 2.0f - 12.0f) * dpr;
+    float row5Bot = b.row0Top + 5.0f * b.rowStep + b.rowH;
+    return (cw >= 260.0f * dpr) &&
+           (b.hdrTop + b.hdrH + 6.0f * dpr <= b.dowTop) &&
+           (b.dowTop + b.dowH + 2.0f * dpr <= b.row0Top) &&
+           (row5Bot + 6.0f * dpr <= b.footerTop) &&
+           (b.footerTop + b.footerH + 8.0f * dpr <= ch);
+}
+
 // ---------- Persistent INI Settings (%APPDATA%\BLAST UI\settings.ini) ----------
 inline std::wstring ExeDir();
+inline std::wstring ExePath();
 
 struct ShellSettings {
     bool showWidgets = true;
@@ -178,6 +408,19 @@ struct ShellSettings {
     bool darkMode = true;
     bool quietMode = false;
     int presetIdx = 1;
+
+    // v7.0.0 settings
+    bool clock24h = true;
+    bool showSeconds = false;
+    bool weatherFahrenheit = false;
+    std::wstring weatherCity;
+    float dockScale = 1.0f;
+    bool dockAutoHide = false;
+    float optRefraction = kPresetOptics[1].refraction;
+    float optBlur = kPresetOptics[1].blur;
+    float optTint = kPresetOptics[1].tint;
+    float optEdge = kPresetOptics[1].edge;
+    bool autoStart = false;
 };
 
 inline std::wstring GetSettingsPath() {
@@ -199,12 +442,29 @@ inline bool SaveSettingsIni(const std::wstring& path, const ShellSettings& s) {
     std::wstring tmp = path + L".tmp";
     FILE* f = nullptr;
     if (_wfopen_s(&f, tmp.c_str(), L"w, ccs=UTF-8") != 0 || !f) return false;
+    OpticsParams cl = ClampOptics({ s.optRefraction, s.optBlur, s.optTint, s.optEdge });
+    float ds = std::clamp(s.dockScale, kDockScaleMin, kDockScaleMax);
+    std::wstring city = s.weatherCity;
+    for (auto& ch : city) { if (ch == L'\r' || ch == L'\n') ch = L' '; }
+    if (city.size() > 64) city.resize(64);
+
     std::fwprintf(f, L"[shell]\n");
     std::fwprintf(f, L"version=%s\n", kAppVersion);
     std::fwprintf(f, L"showWidgets=%d\n", s.showWidgets ? 1 : 0);
     std::fwprintf(f, L"darkMode=%d\n", s.darkMode ? 1 : 0);
     std::fwprintf(f, L"quietMode=%d\n", s.quietMode ? 1 : 0);
     std::fwprintf(f, L"presetIdx=%d\n", std::clamp(s.presetIdx, 0, 3));
+    std::fwprintf(f, L"clock24h=%d\n", s.clock24h ? 1 : 0);
+    std::fwprintf(f, L"showSeconds=%d\n", s.showSeconds ? 1 : 0);
+    std::fwprintf(f, L"weatherFahrenheit=%d\n", s.weatherFahrenheit ? 1 : 0);
+    std::fwprintf(f, L"weatherCity=%s\n", city.c_str());
+    std::fwprintf(f, L"dockScale=%.3f\n", ds);
+    std::fwprintf(f, L"dockAutoHide=%d\n", s.dockAutoHide ? 1 : 0);
+    std::fwprintf(f, L"optRefraction=%.3f\n", cl.refraction);
+    std::fwprintf(f, L"optBlur=%.3f\n", cl.blur);
+    std::fwprintf(f, L"optTint=%.3f\n", cl.tint);
+    std::fwprintf(f, L"optEdge=%.3f\n", cl.edge);
+    std::fwprintf(f, L"autoStart=%d\n", s.autoStart ? 1 : 0);
     for (int i = 0; i < 4; ++i) {
         std::fwprintf(f, L"w%d_vis=%d\n", i, s.wVisible[i] ? 1 : 0);
         if (s.hasWidgetPos[i]) {
@@ -223,9 +483,9 @@ inline bool SaveSettingsIni(const std::wstring& path, const ShellSettings& s) {
 inline bool LoadSettingsIni(const std::wstring& path, ShellSettings& s) {
     FILE* f = nullptr;
     if (_wfopen_s(&f, path.c_str(), L"r, ccs=UTF-8") != 0 || !f) return false;
-    wchar_t line[256]{};
+    wchar_t line[512]{};
     bool hasX[4]{}, hasY[4]{};
-    while (std::fgetws(line, 256, f)) {
+    while (std::fgetws(line, 512, f)) {
         std::wstring ln = line;
         while (!ln.empty() && (ln.back() == L'\r' || ln.back() == L'\n' || ln.back() == L' ' || ln.back() == L'\t')) ln.pop_back();
         if (ln.empty() || ln[0] == L'[' || ln[0] == L';' || ln[0] == L'#') continue;
@@ -234,10 +494,25 @@ inline bool LoadSettingsIni(const std::wstring& path, ShellSettings& s) {
         std::wstring k = ln.substr(0, eq);
         std::wstring v = ln.substr(eq + 1);
         int iv = _wtoi(v.c_str());
+        float fv = static_cast<float>(_wtof(v.c_str()));
         if (k == L"showWidgets") s.showWidgets = (iv != 0);
         else if (k == L"darkMode") { s.darkMode = (iv != 0); s.hasDarkMode = true; }
         else if (k == L"quietMode") s.quietMode = (iv != 0);
         else if (k == L"presetIdx") s.presetIdx = std::clamp(iv, 0, 3);
+        else if (k == L"clock24h") s.clock24h = (iv != 0);
+        else if (k == L"showSeconds") s.showSeconds = (iv != 0);
+        else if (k == L"weatherFahrenheit") s.weatherFahrenheit = (iv != 0);
+        else if (k == L"weatherCity") {
+            s.weatherCity = v;
+            if (s.weatherCity.size() > 64) s.weatherCity.resize(64);
+        }
+        else if (k == L"dockScale") s.dockScale = std::isfinite(fv) ? std::clamp(fv, kDockScaleMin, kDockScaleMax) : 1.0f;
+        else if (k == L"dockAutoHide") s.dockAutoHide = (iv != 0);
+        else if (k == L"optRefraction") s.optRefraction = std::isfinite(fv) ? std::clamp(fv, kOptRefMin, kOptRefMax) : kPresetOptics[1].refraction;
+        else if (k == L"optBlur") s.optBlur = std::isfinite(fv) ? std::clamp(fv, kOptBlurMin, kOptBlurMax) : kPresetOptics[1].blur;
+        else if (k == L"optTint") s.optTint = std::isfinite(fv) ? std::clamp(fv, kOptTintMin, kOptTintMax) : kPresetOptics[1].tint;
+        else if (k == L"optEdge") s.optEdge = std::isfinite(fv) ? std::clamp(fv, kOptEdgeMin, kOptEdgeMax) : kPresetOptics[1].edge;
+        else if (k == L"autoStart") s.autoStart = (iv != 0);
         else {
             for (int i = 0; i < 4; ++i) {
                 std::wstring p = L"w" + std::to_wstring(i);
@@ -250,6 +525,34 @@ inline bool LoadSettingsIni(const std::wstring& path, ShellSettings& s) {
     std::fclose(f);
     for (int i = 0; i < 4; ++i) s.hasWidgetPos[i] = hasX[i] && hasY[i];
     return true;
+}
+
+// ---------- Per-User Windows Startup (zero admin rights) ----------
+constexpr wchar_t kRunRegKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kRunRegVal[] = L"BLAST UI";
+
+inline bool IsAutoStartEnabled() {
+    wchar_t buf[MAX_PATH * 2]{};
+    DWORD sz = sizeof(buf);
+    return RegGetValueW(HKEY_CURRENT_USER, kRunRegKey, kRunRegVal, RRF_RT_REG_SZ, nullptr, buf, &sz) == ERROR_SUCCESS && buf[0] != L'\0';
+}
+
+inline bool SetAutoStartEnabled(bool enable) {
+    HKEY hk = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunRegKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &hk, nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+    bool ok = false;
+    if (enable) {
+        std::wstring cmd = L"\"" + ExePath() + L"\"";
+        DWORD bytes = static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t));
+        ok = (RegSetValueExW(hk, kRunRegVal, 0, REG_SZ, reinterpret_cast<const BYTE*>(cmd.c_str()), bytes) == ERROR_SUCCESS);
+    } else {
+        LSTATUS st = RegDeleteValueW(hk, kRunRegVal);
+        ok = (st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND);
+    }
+    RegCloseKey(hk);
+    return ok;
 }
 
 struct GlassPreset {
@@ -639,21 +942,28 @@ struct WeatherState {
     std::shared_ptr<Shared> shared = std::make_shared<Shared>();
     DWORD lastAttemptTick = 0;
 
-    void TriggerRefresh() {
+    void TriggerRefresh(const std::wstring& city = L"") {
         if (!shared || shared->fetching.exchange(true)) return;
         lastAttemptTick = GetTickCount();
-        auto* holder = new std::shared_ptr<Shared>(shared);
+        struct ReqCtx { std::shared_ptr<Shared> st; std::wstring city; };
+        auto* holder = new ReqCtx{ shared, city };
         HANDLE th = CreateThread(nullptr, 0, [](LPVOID param) -> DWORD {
-            std::unique_ptr<std::shared_ptr<Shared>> ptr(static_cast<std::shared_ptr<Shared>*>(param));
-            auto st = *ptr;
+            std::unique_ptr<ReqCtx> ptr(static_cast<ReqCtx*>(param));
+            auto st = ptr->st;
+            std::wstring cityTrim = ptr->city;
+            while (!cityTrim.empty() && std::iswspace(cityTrim.front())) cityTrim.erase(cityTrim.begin());
+            while (!cityTrim.empty() && std::iswspace(cityTrim.back())) cityTrim.pop_back();
+            std::wstring reqPath = cityTrim.empty()
+                ? L"/?format=%t|%C|%h|%w"
+                : (L"/" + UrlEncodeUtf8(cityTrim) + L"?format=%t|%C|%h|%w");
             std::string body;
-            HINTERNET hSess = WinHttpOpen(L"BLAST-UI/6.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            HINTERNET hSess = WinHttpOpen(L"BLAST-UI/7.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 WinHttpSetTimeouts(hSess, 2000, 2000, 2000, 2500);
                 HINTERNET hConn = WinHttpConnect(hSess, L"wttr.in", INTERNET_DEFAULT_HTTPS_PORT, 0);
                 if (hConn) {
-                    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", L"/?format=%t|%C|%h|%w", nullptr,
+                    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", reqPath.c_str(), nullptr,
                                                         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
                     if (hReq) {
                         if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
@@ -707,6 +1017,95 @@ struct WeatherState {
         outDetail = shared->detailText;
         outGlyph = shared->glyph;
         outOk = shared->ok;
+    }
+};
+
+// ---------- Non-Blocking Update Checker (https://blast-ui.vercel.app/version.txt) ----------
+struct UpdateCheckState {
+    enum class Status : int { Idle = 0, Checking = 1, UpToDate = 2, Available = 3, Failed = 4 };
+    struct Shared {
+        std::mutex mtx;
+        Status status = Status::Idle;
+        std::wstring remoteVersion;
+        std::wstring message = L"Check for Updates";
+        std::atomic<bool> fetching{ false };
+    };
+    std::shared_ptr<Shared> shared = std::make_shared<Shared>();
+
+    void TriggerCheck() {
+        if (!shared || shared->fetching.exchange(true)) return;
+        {
+            std::lock_guard<std::mutex> lk(shared->mtx);
+            shared->status = Status::Checking;
+            shared->message = L"Checking...";
+        }
+        auto* holder = new std::shared_ptr<Shared>(shared);
+        HANDLE th = CreateThread(nullptr, 0, [](LPVOID param) -> DWORD {
+            std::unique_ptr<std::shared_ptr<Shared>> ptr(static_cast<std::shared_ptr<Shared>*>(param));
+            auto st = *ptr;
+            std::string body;
+            HINTERNET hSess = WinHttpOpen(L"BLAST-UI/7.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            if (hSess) {
+                WinHttpSetTimeouts(hSess, 2500, 2500, 2500, 3000);
+                HINTERNET hConn = WinHttpConnect(hSess, L"blast-ui.vercel.app", INTERNET_DEFAULT_HTTPS_PORT, 0);
+                if (hConn) {
+                    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", L"/version.txt", nullptr,
+                                                        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+                    if (hReq) {
+                        if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                            WinHttpReceiveResponse(hReq, nullptr)) {
+                            DWORD status = 0, ssz = sizeof(status);
+                            WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                                WINHTTP_HEADER_NAME_BY_INDEX, &status, &ssz, WINHTTP_NO_HEADER_INDEX);
+                            if (status == 200) {
+                                char buf[256]{};
+                                DWORD got = 0;
+                                while (WinHttpReadData(hReq, buf, sizeof(buf) - 1, &got) && got > 0) {
+                                    body.append(buf, got);
+                                    if (body.size() > 160) break;
+                                }
+                            }
+                        }
+                        WinHttpCloseHandle(hReq);
+                    }
+                    WinHttpCloseHandle(hConn);
+                }
+                WinHttpCloseHandle(hSess);
+            }
+            {
+                std::lock_guard<std::mutex> lk(st->mtx);
+                std::wstring wb = Utf8ToWide(body);
+                int mj = 0, mn = 0, pt = 0;
+                if (ParseSemver(wb, mj, mn, pt)) {
+                    wchar_t rv[48]{};
+                    swprintf_s(rv, L"%d.%d.%d", mj, mn, pt);
+                    st->remoteVersion = rv;
+                    int cmp = CompareSemver(kAppVersion, rv);
+                    if (cmp < 0) {
+                        st->status = Status::Available;
+                        st->message = L"Update v" + st->remoteVersion;
+                    } else {
+                        st->status = Status::UpToDate;
+                        st->message = L"Up to date";
+                    }
+                } else {
+                    st->status = Status::Failed;
+                    st->message = L"Offline / Retry";
+                }
+            }
+            st->fetching.store(false);
+            return 0;
+        }, holder, 0, nullptr);
+        if (th) CloseHandle(th);
+        else { delete holder; shared->fetching.store(false); }
+    }
+
+    void Snapshot(Status& outStatus, std::wstring& outRemote, std::wstring& outMsg) {
+        std::lock_guard<std::mutex> lk(shared->mtx);
+        outStatus = shared->status;
+        outRemote = shared->remoteVersion;
+        outMsg = shared->message;
     }
 };
 
@@ -1119,6 +1518,8 @@ inline std::vector<SearchEntry> BuildSearchIndex() {
         { L"Task Manager",       L"System",          L"taskmgr.exe",    L"task manager cpu ram processes",        SearchKind::System, L"\uE9D9" },
         { L"Snipping Tool",      L"Screenshot",      L"ms-screenclip:", L"screenshot snipping tool capture",      SearchKind::System, L"\uE7A8" },
         { L"Wi-Fi Settings",     L"System",          L"ms-settings:network-wifi", L"wifi network internet",       SearchKind::System, L"\uE701" },
+        { L"BLAST UI Settings",  L"BLAST UI Action", L"#prefs",         L"blast ui settings preferences options optics dock clock", SearchKind::Action, L"\uE713" },
+        { L"Calendar Popover",   L"BLAST UI Action", L"#calendar",      L"calendar date month popover clock uptime",              SearchKind::Action, L"\uE787" },
         { L"Toggle Dark Mode",   L"BLAST UI Action", L"#dark",          L"dark mode light mode theme",            SearchKind::Action, L"\uE708" },
         { L"Toggle Quiet Mode",  L"BLAST UI Action", L"#quiet",         L"quiet mode focus dnd mute do not disturb", SearchKind::Action, L"\uE708" },
         { L"Toggle Taskbar",     L"BLAST UI Action", L"#taskbar",       L"taskbar hide show windows taskbar",     SearchKind::Action, L"\uE740" },
@@ -1280,7 +1681,7 @@ inline bool RunCoreSelfTests() {
                  !PointInRoundRect(11, 11, 10, 10, 100, 100, 20) && // outside rounded top-left corner
                  !PointInRoundRect(5, 50, 10, 10, 100, 100, 20);
 
-    // v6.0.0: Settings INI round-trip
+    // v7.0.0: Settings INI full round-trip + clamping test
     bool iniOk = false;
     {
         wchar_t tmpDir[MAX_PATH]{};
@@ -1291,23 +1692,117 @@ inline bool RunCoreSelfTests() {
             ws.darkMode = false;
             ws.quietMode = true;
             ws.presetIdx = 3;
+            ws.clock24h = false;
+            ws.showSeconds = true;
+            ws.weatherFahrenheit = true;
+            ws.weatherCity = L"San Francisco";
+            ws.dockScale = 1.18f;
+            ws.dockAutoHide = true;
+            ws.optRefraction = 4.25f;
+            ws.optBlur = 18.5f;
+            ws.optTint = 0.42f;
+            ws.optEdge = 12.25f;
+            ws.autoStart = true;
             ws.wVisible[0] = true; ws.wVisible[1] = false; ws.wVisible[2] = true; ws.wVisible[3] = false;
             ws.hasWidgetPos[0] = true; ws.wx[0] = 42; ws.wy[0] = 88;
             ws.hasWidgetPos[2] = true; ws.wx[2] = 300; ws.wy[2] = 400;
             ShellSettings rs{};
             if (SaveSettingsIni(tmpPath, ws) && LoadSettingsIni(tmpPath, rs)) {
                 iniOk = (!rs.showWidgets && rs.hasDarkMode && !rs.darkMode && rs.quietMode && rs.presetIdx == 3 &&
+                         !rs.clock24h && rs.showSeconds && rs.weatherFahrenheit && rs.weatherCity == L"San Francisco" &&
+                         std::fabs(rs.dockScale - 1.18f) < 0.005f && rs.dockAutoHide &&
+                         std::fabs(rs.optRefraction - 4.25f) < 0.005f &&
+                         std::fabs(rs.optBlur - 18.5f) < 0.005f &&
+                         std::fabs(rs.optTint - 0.42f) < 0.005f &&
+                         std::fabs(rs.optEdge - 12.25f) < 0.005f &&
+                         rs.autoStart &&
                          rs.wVisible[0] && !rs.wVisible[1] && rs.wVisible[2] && !rs.wVisible[3] &&
                          rs.hasWidgetPos[0] && rs.wx[0] == 42 && rs.wy[0] == 88 &&
                          !rs.hasWidgetPos[1] &&
                          rs.hasWidgetPos[2] && rs.wx[2] == 300 && rs.wy[2] == 400);
             }
+            // Out-of-range clamping verification
+            ShellSettings oob{};
+            oob.dockScale = 99.0f;
+            oob.optRefraction = -5.0f;
+            oob.optBlur = 200.0f;
+            oob.optTint = 0.0f;
+            oob.optEdge = 50.0f;
+            ShellSettings rOob{};
+            if (SaveSettingsIni(tmpPath, oob) && LoadSettingsIni(tmpPath, rOob)) {
+                iniOk = iniOk &&
+                        std::fabs(rOob.dockScale - kDockScaleMax) < 0.005f &&
+                        std::fabs(rOob.optRefraction - kOptRefMin) < 0.005f &&
+                        std::fabs(rOob.optBlur - kOptBlurMax) < 0.005f &&
+                        std::fabs(rOob.optTint - kOptTintMin) < 0.005f &&
+                        std::fabs(rOob.optEdge - kOptEdgeMax) < 0.005f;
+            }
             DeleteFileW(tmpPath.c_str());
         }
     }
 
+    // v7.0.0: 12h/24h + seconds clock formatting
+    bool clkFmtOk = (FormatClockTime(0, 5, 9, false, false) == L"12:05 AM") &&
+                    (FormatClockTime(12, 30, 45, false, true) == L"12:30:45 PM") &&
+                    (FormatClockTime(15, 7, 3, false, false) == L"3:07 PM") &&
+                    (FormatClockTime(0, 5, 9, true, true) == L"00:05:09") &&
+                    (FormatClockTime(23, 59, 58, true, false) == L"23:59");
+
+    // v7.0.0: Celsius <-> Fahrenheit conversion
+    bool tempOk = (ConvertWeatherTemp(L"0\u00B0C", true) == L"32\u00B0F") &&
+                  (ConvertWeatherTemp(L"100\u00B0C", true) == L"212\u00B0F") &&
+                  (ConvertWeatherTemp(L"24\u00B0C", true) == L"75\u00B0F") &&
+                  (ConvertWeatherTemp(L"68\u00B0F", false) == L"20\u00B0C") &&
+                  (ConvertWeatherTemp(L"-10\u00B0C", true) == L"14\u00B0F") &&
+                  (ConvertWeatherTemp(L"--\u00B0", true) == L"--\u00B0");
+
+    // v7.0.0: Weather city URL encoding
+    bool urlEncOk = (UrlEncodeUtf8(L"San Francisco, CA") == L"San%20Francisco%2C%20CA") &&
+                    (UrlEncodeUtf8(L"New York") == L"New%20York") &&
+                    (UrlEncodeUtf8(L"London") == L"London") &&
+                    (UrlEncodeUtf8(L"") == L"");
+
+    // v7.0.0: Semver comparison
+    bool semverOk = (CompareSemver(L"7.0.0", L"6.0.0") == 1) &&
+                    (CompareSemver(L"7.0.0", L"7.1.0") == -1) &&
+                    (CompareSemver(L"7.0.0", L"7.0.0") == 0) &&
+                    (CompareSemver(L"7.0.0", L"7.0.1") == -1) &&
+                    (CompareSemver(L"v7.0.0 abc123", L"7.0.0") == 0) &&
+                    (CompareSemver(L"7.0.0", L"10.0.0") == -1) &&
+                    (CompareSemver(L"bad", L"7.0.0") == -2);
+
+    // v7.0.0: Month navigation across Dec->Jan, Jan->Dec, and leap-year Feb
+    int ny = 2026, nm = 12;
+    ShiftYearMonth(ny, nm, 1);
+    bool navOk = (ny == 2027 && nm == 1);
+    ShiftYearMonth(ny, nm, -1);
+    navOk = navOk && (ny == 2026 && nm == 12);
+    int ly = 2024, lm = 1;
+    ShiftYearMonth(ly, lm, 1);
+    navOk = navOk && (ly == 2024 && lm == 2 && DaysInMonth(ly, lm) == 29);
+    int nly = 2026, nlm = 3;
+    ShiftYearMonth(nly, nlm, -1);
+    navOk = navOk && (nly == 2026 && nlm == 2 && DaysInMonth(nly, nlm) == 28);
+
+    // v7.0.0: Custom optics clamping
+    OpticsParams optCl = ClampOptics({ 0.0f, -5.0f, 5.0f, 99.0f });
+    bool opticsClampOk = (optCl.refraction == kOptRefMin && optCl.blur == kOptBlurMin &&
+                          optCl.tint == kOptTintMax && optCl.edge == kOptEdgeMax &&
+                          ScaleOpticsBlur(14.0f, { 3.3f, 0.0f, 0.34f, 9.5f }) == 0.0f &&
+                          ScaleOpticsBlur(12.0f, kPresetOptics[1]) == 12.0f);
+
+    // v7.0.0: Settings window & Calendar Popover no-clip checks at 100%, 125%, 150% DPI
+    bool settingsLayoutOk = CheckSettingsLayoutNoClip(1.0f) &&
+                            CheckSettingsLayoutNoClip(1.25f) &&
+                            CheckSettingsLayoutNoClip(1.5f);
+    bool calPopLayoutOk = CheckCalendarPopoverLayoutNoClip(1.0f) &&
+                          CheckCalendarPopoverLayoutNoClip(1.25f) &&
+                          CheckCalendarPopoverLayoutNoClip(1.5f);
+
     return mathOk && calOk && springOk && snapOk && filterOk && weatherOk && uwpOk && gaugeOk &&
-           layoutOk && sixRowCalOk && dedupOk && rankOk && wordDelOk && hitOk && iniOk;
+           layoutOk && sixRowCalOk && dedupOk && rankOk && wordDelOk && hitOk && iniOk &&
+           clkFmtOk && tempOk && urlEncOk && semverOk && navOk && opticsClampOk &&
+           settingsLayoutOk && calPopLayoutOk;
 }
 
 } // namespace bui

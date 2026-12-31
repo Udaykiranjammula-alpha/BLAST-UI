@@ -6,48 +6,50 @@
 
 **A native Windows 10 &amp; 11 Liquid Glass desktop shell, built 100% from scratch in MIT C++ / Direct3D 11 / Direct2D / DirectComposition.**
 
-[![Release v6.0.0](https://img.shields.io/badge/release-v6.0.0-0a6cf5?style=flat-square)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v6.0.0)
+[![Release v7.0.0](https://img.shields.io/badge/release-v7.0.0-0a6cf5?style=flat-square)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v7.0.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0f3a5c?style=flat-square)](https://blast-ui.vercel.app)
 
-### [⬇ Download Installer (2.32 MB)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v6.0.0/BLAST-UI-Setup.exe) &nbsp;·&nbsp; [Portable ZIP](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v6.0.0/BLAST-UI-Portable-v6.0.0.zip) &nbsp;·&nbsp; [Live Website &amp; Playground](https://blast-ui.vercel.app)
+### [⬇ Download Installer (2.35 MB)](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v7.0.0/BLAST-UI-Setup.exe) &nbsp;·&nbsp; [Portable ZIP](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v7.0.0/BLAST-UI-Portable-v7.0.0.zip) &nbsp;·&nbsp; [Live Website &amp; Playground](https://blast-ui.vercel.app)
 
 <br>
 
-<img src="docs/blast-ui-shell-preview.png" alt="BLAST UI v6.0 native Liquid Glass desktop shell in Dark Mode with exact live geometry across Menu Bar, Clock pill widget, 3-ring radial System Status gauges, Calendar, Weather, Quick Search math card, Quick Panel v6.0, and custom glossy squircle dock icons" width="100%">
+<img src="docs/blast-ui-settings-preview.png" alt="BLAST UI v7.0 native tabbed Liquid Glass Settings window (Optics, Dock & Shell, Clock & Widgets) with live refraction/blur/tint/edge sliders, Hot-Reload glass.hlsl, live GPU/DXGI/Shader/hotkey footer, Check for Updates, and interactive Menu Bar Calendar Popover" width="100%">
 
-<sub>Real output rendered directly by <code>BLAST UI.exe --preview-shot</code> (native WIC PNG) using exact live widget/panel/search geometry, Direct3D 11, Direct2D, DirectWrite, and <code>shader/glass.hlsl</code>. Light Mode preview: <a href="docs/blast-ui-shell-preview-light.png"><code>blast-ui-shell-preview-light.png</code></a> (also toggleable interactively on the <a href="https://blast-ui.vercel.app">live website</a>).</sub>
+<sub>Real output rendered directly by <code>BLAST UI.exe --preview-shot-settings</code> (native WIC PNG) using Direct3D 11, Direct2D, DirectWrite, and <code>shader/glass.hlsl</code>. Shell previews: <a href="docs/blast-ui-shell-preview.png">Dark Mode</a> &middot; <a href="docs/blast-ui-shell-preview-light.png">Light Mode</a> (also switchable interactively on the <a href="https://blast-ui.vercel.app">live website</a>).</sub>
 
 </div>
 
 <br>
 
-## What BLAST UI v6.0.0 Includes
+## What BLAST UI v7.0.0 Includes
 
 | Component | Details |
 |---|---|
-| **Live / Preview Geometry Parity** | Single source-of-truth logical constants in `src/shell_core.hpp` shared by `InitWidgetLayout()`, `RenderWidgetWin()`, `SavePreviewBmp()`, and `--self-test` — fixing live widget clipping across Clock, Status (`CPU`/`RAM`/`BAT`), 6-row Calendar months, and Weather detail lines at 100%, 125%, and 150% DPI |
-| **Click-Through Transparent Air** | Real cross-process click-through (`WS_EX_LAYERED \| WS_EX_TRANSPARENT` toggled dynamically by cursor hit-test alongside `WM_NCHITTEST` → `HTTRANSPARENT`) outside the glass pill / magnified icons / tooltip on the Dock, and outside the rounded glass card bounds on all 4 Widgets, Quick Panel, and Quick Search (Toast is always click-through) — zero shadow clipping |
-| **Persistent Settings &amp; System Tray** | Saves widget positions, master + per-widget visibility, Dark Mode, Quiet Mode, and Glass Style in `%APPDATA%\BLAST UI\settings.ini` (guarded against `--self-test`/`--preview-shot` writes). Full `Shell_NotifyIcon` tray menu with `TaskbarCreated` recovery |
-| **Spring Glass Toast Banner** | Top-center frosted glass toast overlay for Glass Style switches, `glass.hlsl` hot-reload (success/error), copied math results, layout reset, Dark/Quiet/Taskbar toggles, and Weather refresh |
-| **Upgraded Quick Search (`Alt+Space`)** | `Ctrl+V` paste, `Ctrl+C` copy math/query, `Ctrl+A` select-all with visual highlight, `Ctrl+Backspace` word delete, Start Menu `.lnk` deduplication across common + user folders, relevance scoring (`exact > prefix > word-boundary > substring`), and live open windows (`Switch to window`) |
-| **Dock Right-Click Menu** | Right-click any Dock icon for `Open New` / `Focus` / `Restore` / `Minimize` / `Close` context actions on live running Windows windows, alongside custom glossy squircle icons and UWP/`WindowsTerminal.exe` deduplication |
-| **Idle-Aware DXGI &amp; DPI Robustness** | Canonical `fi.LastPresentTime.QuadPart != 0` capture check (ignores cursor-only updates) with idle throttling (`150ms` idle vs `16ms` active), per-surface dirty bitmask, cached `StrokeGlassRim()`/`FillSpecularTop()` gradient brushes, exponential backoff &amp; permanent-error stop for `DuplicateOutput`, and proportional `WM_DISPLAYCHANGE` / `WM_DPICHANGED` widget/toast/wallpaper rescaling |
-| **Safety Watchdog &amp; Clean Exit** | `--watchdog <pid>` restores `Shell_TrayWnd` on crash/exit; `WM_CLOSE` on both Menu Bar and Dock exits gracefully, saves `settings.ini`, removes tray icon, and stops the watchdog cleanly |
+| **Native Settings Window (`BLAST UI Settings`)** | Dedicated 3-tab Liquid-Glass Settings window (`Optics`, `Dock &amp; Shell`, `Clock &amp; Widgets`) with draggable header, close button, click-through air, and live info footer (GPU, Capture Mode, Shader, `v7.0.0`, active hotkey, async **Check for Updates** via WinHTTP `version.txt`). Reachable from Menu Bar (`BLAST UI → Preferences…`), Quick Panel gear button, Quick Search (`Preferences`), Dock right-click, and System Tray |
+| **Live Custom Optics Sliders** | Preset chips (`Clear`, `Liquid`, `Frosted`, `Prism`) plus real-time **Refraction**, **Blur**, **Tint Opacity**, and **Edge Strength** sliders applied across Menu Bar, Dock, Tooltip, Widgets, Quick Panel, Quick Search, Calendar Popover, Settings, and Toast — zero hardcoded presets overriding slider values |
+| **Menu Bar Clock → Calendar Popover** | Click the live Menu Bar clock for a frosted Liquid-Glass Calendar Popover with `‹` / `›` month navigation, `Today` jump button, accurate leap-year 6-row month grid, live clock with seconds, and system uptime summary |
+| **Dock Auto-Hide &amp; Sizing** | `Small` / `Medium` / `Large` dock scale plus smooth spring Auto-Hide (slides down when idle, springs back when cursor touches bottom edge) and Dock right-click window context menu (`Open New` / `Focus` / `Restore` / `Minimize` / `Close` / `Settings`) |
+| **Clock, Weather &amp; Startup Controls** | `12h`/`24h` clock, `Show Seconds`, `°C`/`°F` conversion, editable URL-encoded Weather city (blank = Auto) + `Refresh Weather`, per-widget visibility toggles, `Reset Widget Positions`, and per-user Windows Startup (`HKCU\...\Run\BLAST UI`, zero admin rights, cleanly removed when disabled) |
+| **Global Hotkey Fallback** | Detects if `Alt+Space` is claimed by another app and gracefully falls back to `Ctrl+Alt+Space`, displaying the active binding in Shortcuts, menus, Settings footer, and a glass toast |
+| **Faster Click-Through &amp; `0.13%` Idle CPU** | Adaptive approach-zone polling (`12ms` near shell windows/bottom edge, `33ms` active, `80ms` idle) clears `WS_EX_TRANSPARENT` on the Dock pill in `24 ms` empirically while holding idle CPU at `0.13%` (`80.8 MB` RAM) across 10+ surfaces |
+| **Full `settings.ini` Persistence &amp; Watchdog** | Atomic UTF-8 round-trip for every v7.0 setting with safe clamping (`%APPDATA%\BLAST UI\settings.ini`), System Tray icon with `TaskbarCreated` recovery, and `--watchdog <pid>` taskbar safety |
 
 ## Shortcuts
 
 | Keys / Input | Action |
 |---|---|
-| `Alt` `Space` | Open / close Quick Search, Live Windows &amp; Calculator |
-| `Ctrl+A` / `Ctrl+C` / `Ctrl+V` | Select all, copy math/query, or paste inside Quick Search |
-| `Ctrl` `Backspace` | Delete previous word in Quick Search |
+| `Alt` `Space` | Open / close Quick Search, Live Windows &amp; Calculator (falls back to `Ctrl+Alt+Space` if busy) |
+| `Click Clock` | Open interactive Menu Bar Calendar &amp; Date Popover (`‹` / `Today` / `›` &amp; uptime) |
+| `BLAST UI → Preferences…` | Open native tabbed **BLAST UI Settings** window (also via Quick Panel gear button, Search &amp; Tray) |
+| `Ctrl+A` / `Ctrl+C` / `Ctrl+V` | Select all, copy math/query, or paste inside Quick Search &amp; Weather City input |
+| `Ctrl` `Backspace` | Delete previous word in Quick Search &amp; Weather City input |
 | `Tab` (in Search) | Cycle filter pills (`All` / `Apps` / `Actions`) |
 | `Ctrl` `Alt` `T` | Toggle Windows taskbar visibility (auto-restored on exit/crash) |
 | `Ctrl` `Alt` `Shift` `Q` | Quit BLAST UI, save `settings.ini` &amp; restore Windows taskbar |
 | Drag any Widget | Move independently with magnetic edge &amp; sibling snapping (persisted!) |
-| Right-click Dock Icon | Open New / Focus / Restore / Minimize / Close menu for live windows |
-| System Tray Icon | Quick Panel, Search, Widgets, Reset Layout, Glass Styles, Reload &amp; Show Taskbar |
+| Right-click Dock Icon | Open New / Focus / Restore / Minimize / Close / Settings menu for live windows |
+| System Tray Icon | Quick Panel, Preferences, Search, Widgets, Reset Layout, Glass Styles, Reload &amp; Show Taskbar |
 | Scroll Menu Bar Volume | Adjust Windows master volume |
 
 ## Build From Source (1 Command)
@@ -60,26 +62,26 @@ BLAST-UI-BUILD.bat
 
 Outputs:
 - `build\glass_vs.cso` (`vs_5_0`, `668` B) &amp; `build\glass_ps.cso` (`ps_5_0`, `99,056` B)
-- `build\BLAST-UI.res` (7-layer `16`–`256` px 32-bpp icon + `VERSIONINFO` `6.0.0.0`)
-- `build\BLAST UI.exe` (`444,416` B, MIT Liquid Glass Desktop Shell v6.0.0)
-- `build\BLAST-UI-Setup.exe` (`2,434,654` B, Inno Setup 6 per-user installer)
+- `build\BLAST-UI.res` (7-layer `16`–`256` px 32-bpp icon + `VERSIONINFO` `7.0.0.0`)
+- `build\BLAST UI.exe` (`542,208` B, MIT Liquid Glass Desktop Shell v7.0.0)
+- `build\BLAST-UI-Setup.exe` (`2,467,346` B, Inno Setup 6 per-user installer)
 
-Run automated checks:
+Run automated checks &amp; previews:
 ```bat
 "build\BLAST UI.exe" --self-test
-"build\BLAST UI.exe" --preview-shot preview-dark.png
-"build\BLAST UI.exe" --preview-shot-light preview-light.png
-"build\BLAST UI.exe" --preview-shot-dpi150 preview-dpi150.png
+"build\BLAST UI.exe" --preview-shot docs\blast-ui-shell-preview.png
+"build\BLAST UI.exe" --preview-shot-light docs\blast-ui-shell-preview-light.png
+"build\BLAST UI.exe" --preview-shot-settings docs\blast-ui-settings-preview.png
+"build\BLAST UI.exe" --preview-shot-dpi150 build\v70-dpi150.png
 ```
 
-## Verified Checksums (`v6.0.0`)
+## Verified Checksums (`v7.0.0`)
 
-- **`BLAST-UI-Setup.exe`** (`2,434,654` B): `4bad418d5bd10216d0743c987e36254e517a4f7603ad8a07d82755f0efb9b540`
-- **`BLAST-UI-Portable-v6.0.0.zip`** (`278,475` B): `6a17ec4d70ae819ce3f81b11138ca89abfd3aaa359fe065603d23709084e504b`
-- **`BLAST-UI-by-Udaykiran-Jammula-v6.0.0-MIT-Package.zip`** (`4,567,246` B): `1dd448280018a2a589245138e4dfab38ccad54ded6cff2a9ea9db6c765569f7a`
-- Full checksum list is published in `SHA256SUMS.txt` on the [v6.0.0 GitHub Release](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v6.0.0).
+- **`BLAST-UI-Setup.exe`** (`2,467,346` B): `a5962c97614b2746f473bed906ff440cf38df6b02d8e21932731d3b5f30af301`
+- **`BLAST-UI-Portable-v7.0.0.zip`** (`318,951` B): `48c4fc34013366e90ccfd55b868505864e45b38e5b21e1ef2a2543fba2ec622a`
+- Full checksum list (including `BLAST-UI-by-Udaykiran-Jammula-v7.0.0-MIT-Package.zip`) is published in `SHA256SUMS.txt` on the [v7.0.0 GitHub Release](https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/tag/v7.0.0).
 
-## Licensing & Attribution
+## Licensing &amp; Attribution
 
 - **100% MIT License** (see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)).
 - All C++ shell code (`src/shell_core.hpp`, `src/glass_renderer.hpp`, `src/main.cpp`), icon assets, build scripts, installer, and website polish are original work by **Udaykiran Jammula** (Copyright © 2026).

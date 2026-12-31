@@ -1,5 +1,26 @@
 # Changelog — BLAST UI by Udaykiran Jammula
 
+## 7.0.0 — 2026-12-31
+
+### Added
+- **Dedicated Native Liquid-Glass Settings Window (`BLAST UI Settings` / `sSettings`)**: Accessible from Menu Bar (`BLAST UI → Preferences…`), Quick Panel header gear button (keeping Windows Settings reachable in the bottom action row), Quick Search (`BLAST UI Settings` / `Preferences`), Dock right-click menu, and System Tray. Cross-process click-through air outside the rounded card, draggable header, close button, and 3 crisp segmented tabs:
+  - **Optics:** Preset chips (`Clear`, `Liquid`, `Frosted`, `Prism`), live **Refraction**, **Blur**, **Tint Opacity**, and **Edge Strength** sliders, **Dark / Light Glass Mode** toggle, **Reset Optics**, and **Hot-Reload `glass.hlsl`** button.
+  - **Dock & Shell:** **Dock Size** (`Small` / `Medium` / `Large`), **Dock Auto-Hide** toggle (slides down when idle and springs back when cursor touches bottom edge), **Hide Windows Taskbar** toggle (watchdog-protected), and **Launch at Windows Startup** toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\BLAST UI`, zero admin rights, cleanly deleted when disabled).
+  - **Clock, Weather & Widgets:** **12h / 24h Clock** toggle, **Show Seconds** toggle, **°C / °F** toggle, editable **Weather City** input (`Ctrl+A`/`Ctrl+V`/`Ctrl+Backspace`, blank = Auto) + **Refresh Weather**, per-widget visibility toggles (Clock, Status, Calendar, Weather), and **Reset Widget Positions**.
+  - **Persistent Live Info Footer:** Displays GPU name, capture mode (`DXGI Live` / `Ambient Fallback`), shader status, `v7.0.0`, active search hotkey binding, and async **Check for Updates** button (WinHTTP fetch against `https://blast-ui.vercel.app/version.txt` with semver comparison).
+- **Interactive Menu Bar Clock → Calendar Popover (`sCalendar`)**: Clickable Menu Bar clock (slot `8`) opens a frosted Liquid-Glass Calendar & Date Popover with `‹` / `›` month navigation, `Today` jump button, accurate leap-year 6-row month grid, live clock with seconds, and system uptime summary.
+- **Global Hotkey Fallback**: Checks `RegisterHotKey` return values and gracefully falls back from `Alt+Space` to `Ctrl+Alt+Space` when claimed by another app, surfacing the live binding in Shortcuts, Tray/Context menus, Settings footer, and a glass toast.
+- **Real-Time Custom Optics Override**: Added `ScaleOpticsBlur()` / `ScaleOpticsTint()` / `ClampOptics()` and applied user Refraction/Blur/Tint/Edge sliders cleanly across Menu Bar, Dock, Dock Tooltip, Widgets, Quick Panel, Quick Search, Calendar Popover, Settings, and Toast (zero hardcoded presets overriding slider values).
+- **Full `settings.ini` Persistence Round-Trip**: Persists and safely clamps all new fields (`clock24h`, `showSeconds`, `weatherFahrenheit`, `weatherCity`, `dockScale`, `dockAutoHide`, `optRefraction`, `optBlur`, `optTint`, `optEdge`, `autoStart`) atomically alongside existing widget positions & toggles.
+- **Dedicated Settings Preview Mode**: Added `--preview-shot-settings <path>` exporting `docs/blast-ui-settings-preview.png` showcasing the native Settings window alongside the interactive Calendar Popover.
+- **Expanded `--self-test` Suite**: Verifies `12h/24h` + seconds clock formatting, `°C ↔ °F` conversion, Weather city URL-encoding, `version.txt` semver comparison, Dec→Jan / Jan→Dec / leap-year Feb navigation, custom optics clamping, full `settings.ini` round-trip + out-of-range clamping, and zero clipping/overlap in **Settings** and **Calendar Popover** at `100%`, `125%`, and `150%` DPI.
+- **3-Way Preview Switcher on `docs/index.html`**: Added **Settings** preview tab (`blast-ui-settings-preview.png`) alongside **Dark Mode** / **Light Mode**, updated `What's New in v7.0`, Shortcuts, FAQ, sizes, SHA-256, and `docs/version.txt`.
+
+### Fixed & Improved
+- **Tighter Click-Through Responsiveness & Idle CPU Efficiency**: Added adaptive approach-zone polling (`12ms` when cursor approaches within `48px` of any shell window or bottom edge vs `33ms` open / `80ms` idle), clearing `WS_EX_TRANSPARENT` on the Dock pill in **`24 ms`** empirically (down from `80 ms` worst-case) while achieving **`0.13%` idle CPU** (`80.8 MB` RAM). Cached `activeTitle` DirectWrite width measurement and bumped idle DXGI capture throttle to `200ms`.
+- **Settings Button Icon Rendering**: Rendered MDL2 glyphs on `Reset Optics`, `Hot-Reload glass.hlsl`, and `Reset Widget Positions` using `gfx.fIconSm` separately from `Segoe UI` labels so no tofu boxes ever appear.
+- **Compact Clock Widget Font**: Added `fClockSm` (`29pt`) so `12:30:45 PM` and `23:59:59` fit crisply inside the Clock widget without clipping when `Show Seconds` or `12h` mode is enabled.
+
 ## 6.0.0 — 2026-12-31
 
 ### Fixed

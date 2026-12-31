@@ -1,4 +1,4 @@
-# Verification Report — BLAST UI by Udaykiran Jammula (v6.0.0)
+# Verification Report — BLAST UI by Udaykiran Jammula (v7.0.0)
 
 **Date:** 2026-12-31  
 **Target Identity:** `BLAST UI` / `Udaykiran Jammula` / `BLAST UI by Udaykiran Jammula`  
@@ -17,30 +17,31 @@
 ## 2. Licensing & Scope Boundary
 
 - **MIT-licensed upstream files (rebranded):** `shader/glass.hlsl`, `docs/glass.js`, `docs/index.html`, `examples/web.html`, `tools/build_web.py`. Original `LICENSE` (`Copyright (c) 2026 hellomyfriend19`) preserved verbatim.
-- **Original MIT code in BLAST UI v6.0.0:** `src/shell_core.hpp`, `src/glass_renderer.hpp`, `src/main.cpp` (compiled into `build\BLAST UI.exe`), `assets/blast-ui.ico`, `resources/BLAST-UI.rc`, `installer/BLAST-UI.iss` (compiled into `build\BLAST-UI-Setup.exe`), `BLAST-UI-BUILD.bat`.
-- **Closed-source upstream items NOT modified, extracted, or redistributed:** `BubuOS-Setup.exe`, `BackgroundVideo.mp4`, upstream `docs/` images/screenshots.
+- **Original MIT code in BLAST UI v7.0.0:** `src/shell_core.hpp`, `src/glass_renderer.hpp`, `src/main.cpp` (compiled into `build\BLAST UI.exe`), `assets/blast-ui.ico`, `resources/BLAST-UI.rc`, `installer/BLAST-UI.iss` (compiled into `build\BLAST-UI-Setup.exe`), `BLAST-UI-BUILD.bat`.
+- **Closed-source upstream items NOT touched, modified, extracted, or redistributed:** `BubuOS.exe`, `BubuOS-Setup.exe`, `BackgroundVideo.mp4`, upstream `docs/` images/screenshots.
 
-## 3. Build & Runtime Verification Results (`v6.0.0`)
+## 3. Build & Runtime Verification Results (`v7.0.0`)
 
 | Check | Result | Details |
 |---|---|---|
-| `BLAST-UI-BUILD.bat` (full pipeline) | **PASS** | Exit `0` (15s); zero C++ warnings; built `glass_vs.cso`, `glass_ps.cso`, `BLAST-UI.res`, `BLAST UI.exe`, and `BLAST-UI-Setup.exe` |
+| `BLAST-UI-BUILD.bat` (full pipeline) | **PASS** | Exit `0` (19s); zero C++ warnings (`/W3`); built `glass_vs.cso`, `glass_ps.cso`, `BLAST-UI.res`, `BLAST UI.exe`, and `BLAST-UI-Setup.exe` |
 | `build/glass_vs.cso` (`vs_5_0`, `VSMain`) | **PASS** | `668` B; SHA-256 `bfd233b621cb42b381ab975441e327ae6f65250e4a0f84d84635d66f40567091` |
 | `build/glass_ps.cso` (`ps_5_0`, `PSMain`) | **PASS** | `99,056` B; SHA-256 `38e103ddc73505845e1e3a720086f5193e74acf4d04254ca3ff17cfe6b62eb70` (2 harmless upstream `X4000` warnings) |
-| `build/BLAST-UI.res` | **PASS** | `85,560` B; SHA-256 `48262671d33037a49a4a598cd5103a700848f8718bc89f616870e6f3297f24ee`; `RT_ICON` (7 layers `16`–`256` px), `RT_VERSION` (`6.0.0.0`) |
-| `build/BLAST UI.exe` | **PASS** | `444,416` B; SHA-256 `6b7f1089877783a75d6a23df3c2335ab33f5b8eaa244ea2b28a9ffb50a754e01` |
-| `build/BLAST UI.exe --self-test` | **PASS** | Exit `0`; verified math, calendar, springs, snapping, search filtering, weather parser, UWP/Terminal dedup, gauge clamping, **zero widget clipping (incl. 6-row August 2026 calendar) at 100%/125%/150% DPI**, Start Menu dedup, relevance ranking (incl. whitespace trimming), `DeletePrevWord` (incl. empty/spaces), `PointInRoundRect`, atomic INI round-trip, and D3D11/D2D offscreen composite render; `INI_AFTER_CLI=False` |
-| `--preview-shot` / `--preview-shot-light` / `--preview-shot-dpi150` | **PASS** | Exit `0` for all 3; exported real WIC PNGs (`blast-ui-shell-preview.png` `938,889` B, `blast-ui-shell-preview-light.png` `946,455` B, `build/v60-dpi150.png` `1,920,558` B); visually inspected confirming exact live geometry parity, zero clipping/overlap, and proportional 150% DPI scaling; `INI_AFTER_CLI=False` |
-| Cross-process click-through & idle CPU | **PASS** | Real `ClickCatcher` WinForms test behind `BlastUI_Dock` air received mouse click (`CLICKS=1`); Dock pill blocked click-through (`CLICKS` remained `1`); `BlastUI_WClock` rounded corner routed `WindowFromPoint` to `ClickCatcher`; Y-sweep confirmed exact `WS_EX_LAYERED \| WS_EX_TRANSPARENT` toggle (`trans=True` at `y=905,950,1075`, `trans=False` at `y=990,1020,1045,1060`). Idle CPU dropped from `39–84%` to `10.16%–13.28%` of 1 core (`WS=73.2 MB`) |
-| Live desktop runtime smoke test | **PASS** | Launched `build\BLAST UI.exe`, confirmed alive with 2 processes (shell + `--watchdog`), closed gracefully via `CloseMainWindow()` (`CLOSED=True`, `EXITED=True`, `LEFTOVER=0`), verified `%APPDATA%\BLAST UI\settings.ini` saved distinct non-overlapping 125%-DPI widget positions (`y=50, 208, 380, 620`) |
-| `build/BLAST-UI-Setup.exe` | **PASS** | `2,434,654` B; SHA-256 `4bad418d5bd10216d0743c987e36254e517a4f7603ad8a07d82755f0efb9b540` |
-| Silent install → self-test → silent uninstall | **PASS** | Install exit `0`; `ProductVersion=6.0.0`, `FileVersion=6.0.0.0`, `CompanyName=Udaykiran Jammula`; installed `BLAST UI.exe --self-test` exit `0`; uninstall exit `0`, target directory removed (`DIR_EXISTS_AFTER=False`) |
-| Release ZIPs & `SHA256SUMS.txt` | **PASS** | `BLAST-UI-Portable-v6.0.0.zip` (`278,475` B, `6a17ec4d...504b`), `BLAST-UI-by-Udaykiran-Jammula-v6.0.0-MIT-Package.zip` (`4,567,246` B, `1dd44828...9f7a`) |
+| `build/BLAST-UI.res` | **PASS** | `85,560` B; SHA-256 `fecd8701ade24181266409f814cc399e53772393a926ee91e15acc50369927eb`; `RT_ICON` (7 layers `16`–`256` px), `RT_VERSION` (`7.0.0.0`) |
+| `build/BLAST UI.exe` | **PASS** | `542,208` B; SHA-256 `6aec6ac3e537c4a8e0ed0ba3728cd274451e7078833da74ccc28f45d96c6b405` |
+| `build/BLAST UI.exe --self-test` | **PASS** | Exit `0`; verified math, calendar, springs, snapping, search filters, weather parser, UWP/Terminal dedup, gauge clamping, zero widget clipping at 100/125/150% DPI, 6-row August 2026 calendar, Start Menu dedup, relevance ranking, `DeletePrevWord`, `PointInRoundRect`, **12h/24h + seconds formatting**, **°C↔°F conversion**, **Weather city URL-encoding**, **`version.txt` semver compare**, **Dec→Jan / Jan→Dec / leap-year Feb navigation**, **custom optics clamping**, **full v7.0 `settings.ini` round-trip + out-of-range clamping**, **zero clipping in Settings & Calendar Popover layouts at 100/125/150% DPI**, and D3D11/D2D offscreen render |
+| Preview PNG exports & visual audit | **PASS** | Exit `0` for all 4: `blast-ui-shell-preview.png` (`939,994` B), `blast-ui-shell-preview-light.png` (`947,783` B), `blast-ui-settings-preview.png` (`734,826` B), `build/v70-dpi150.png` (`1,922,259` B). Caught & fixed tofu MDL2 glyph rendering on `Reset Optics` / `Hot-Reload glass.hlsl` / `Reset Widget Positions`, rebuilt, re-rendered, and re-inspected visually |
+| Live idle CPU, RAM, handles & click-through | **PASS** | With cursor in empty desktop: **`IDLE_CPU_PCT=0.13%`** (`CPU_DELTA_S=0.062s` over 3s), **`RAM_MB=80.8 MB`**, **`HANDLES=878`**. All 11 top-level shell classes registered. Empirical Dock click-through: `DOCK_FAR_TRANSP=True`, `DOCK_CORNER_AIR_TRANSP=True`, **`DOCK_PILL_CLEARED_MS=24`**, `DOCK_PILL_TRANSP=False`, `DOCK_BACK_TRANSP=True`, `WIDGET_AIR_TRANSP=True`, `WIDGET_CARD_TRANSP=False`, `LEFTOVER=0` |
+| Live `settings.ini` custom round-trip | **PASS** | Wrote custom v7.0 values (`darkMode=0`, `presetIdx=3`, `clock24h=0`, `showSeconds=1`, `weatherFahrenheit=1`, `weatherCity=Tokyo`, `dockScale=1.180`, `dockAutoHide=1`, custom optics `4.100/8.000/0.220/13.500`), launched live shell, exited via `WM_CLOSE` (`RT_LEFTOVER=0`), confirmed `RT_ALL_FIELDS_PERSISTED=True` |
+| `build/BLAST-UI-Setup.exe` | **PASS** | `2,467,346` B; SHA-256 `a5962c97614b2746f473bed906ff440cf38df6b02d8e21932731d3b5f30af301` |
+| Silent install → self-test → silent uninstall | **PASS** | `INSTALL_EXIT=0`, `INSTALLED_EXISTS=True`, `INSTALLED_FILEVER=7.0.0.0`, `PRODVER=7.0.0`, `INSTALLED_SELFTEST=0`, `UNINSTALL_EXIT=0`, `DIR_EXISTS_AFTER=False`, `RUN_REG_PRESENT=False` |
+| Release ZIPs & `SHA256SUMS.txt` | **PASS** | `BLAST-UI-Portable-v7.0.0.zip` (`318,951` B, `48c4fc34013366e90ccfd55b868505864e45b38e5b21e1ef2a2543fba2ec622a`); MIT source package hash published in `SHA256SUMS.txt` on the v7.0.0 GitHub Release |
 | Website JS syntax checks | **PASS** | `node --check docs/glass.js` exit `0`; `node --check` on extracted inline `<script>` from `docs/index.html` exit `0` |
 
 ## 4. Known Untested / Environment-Dependent Items
 
 - **Physical DDC/CI brightness slider**: compile/init path verified; actual hardware brightness requires an external DDC/CI-capable monitor (`dxva2.lib`).
-- **Live Weather HTTPS fetch (`wttr.in`)**: parser verified via `--self-test`; live network responses and captive-portal/proxy behavior were not driven manually.
-- **Interactive GUI mouse/keyboard gestures** (dragging widgets with snapping, Quick Search `Ctrl+A`/`C`/`V`/`Backspace`, Dock right-click menu actions, System Tray menu clicks, toast banner animation timing, live `glass.hlsl` hot-reload, and live `WM_DPICHANGED` monitor moves) were verified via compile, unit self-tests, and launch/close smoke test — not automated UI driving. (Cross-process click-through air on Dock & Widget corners **was** verified empirically with a real WinForms `ClickCatcher` behind `BLAST UI`.)
-- **Live browser audit of `docs/index.html`** (Dark/Light preview switcher rendering and WebGL 2 FPS readout behavior) is pending parent's Vercel redeployment + browser verification.
+- **Live WinHTTP network calls (`wttr.in` weather city fetch & `blast-ui.vercel.app/version.txt` update check)**: URL-encoding, parser, and semver comparison verified via `--self-test`; live captive-portal / offline / update-available UI branches were not mocked over the wire.
+- **Interactive UI driving of Settings tabs, sliders, Dock Auto-Hide slide animation, Calendar Popover prev/next clicks, and HKCU Startup toggle write/delete**: compiled cleanly, layout bounds validated via `--self-test`, visually inspected on Dark/Light/Settings/DPI150 renders, and `RUN_REG_PRESENT=False` confirmed clean host state — manual interactive driving was not automated.
+- **Hotkey fallback (`Alt+Space` → `Ctrl+Alt+Space`)**: fallback branch compiled and verified in source; live collision injection (claiming `Alt+Space` from a second test process) was not run.
+- **Live Vercel browser audit** (desktop + `390×844` mobile, 3-way preview switcher `Dark Mode` / `Light Mode` / `Settings`, WebGL 2 FPS HUD) is pending parent's Vercel redeployment.
