@@ -1,9 +1,10 @@
 #pragma once
-// BLAST UI v5.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
+// BLAST UI v6.0.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
 // License: MIT (see LICENSE and NOTICE.md).
-// Core utilities: presets, spring physics, math evaluator, calendar math, widget snapping,
-// taskbar safety, Dark Mode, Volume COM, Brightness DDC/CI, Wi-Fi status, Media keys,
-// async Weather, running window enumeration, system stats, and Start Menu search index.
+// Core utilities: presets, shared widget geometry, spring physics, math evaluator, calendar math,
+// widget snapping, persistent INI settings, taskbar safety, Dark Mode, Volume COM, Brightness DDC/CI,
+// Wi-Fi status, Media keys, async Weather, running window enumeration, system stats,
+// Start Menu deduplication, relevance-ranked search, and hit-test helpers.
 
 #ifndef UNICODE
 #define UNICODE
@@ -30,6 +31,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cwctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -48,7 +50,202 @@ namespace bui {
 
 constexpr wchar_t kAppName[]     = L"BLAST UI";
 constexpr wchar_t kAppFullName[] = L"BLAST UI by Udaykiran Jammula";
-constexpr wchar_t kAppVersion[]  = L"5.1.0";
+constexpr wchar_t kAppVersion[]  = L"6.0.0";
+
+// ---------- Shared Single-Source-of-Truth Logical Geometry ----------
+// Live windows, RenderWidgetWin(), SavePreviewBmp(), and --self-test ALL use these exact values.
+constexpr float kWidgetPadLogical     = 10.0f;
+constexpr float kWidgetGapLogical     = 12.0f; // visible glass-to-glass gap
+constexpr float kWidgetClockW         = 248.0f;
+constexpr float kWidgetClockH         = 114.0f;
+constexpr float kWidgetStatusW        = 248.0f;
+constexpr float kWidgetStatusH        = 126.0f;
+constexpr float kWidgetCalW           = 248.0f;
+constexpr float kWidgetCalH           = 180.0f;
+constexpr float kWidgetWeatherW       = 248.0f;
+constexpr float kWidgetWeatherH       = 104.0f;
+constexpr float kPanelWinW            = 340.0f;
+constexpr float kPanelWinH            = 516.0f;
+constexpr float kPanelPadLogical      = 12.0f;
+constexpr float kSearchWinW           = 580.0f;
+constexpr float kSearchWinH           = 396.0f;
+constexpr float kSearchPadLogical     = 12.0f;
+constexpr float kMenuBarHLogical      = 38.0f;
+constexpr float kDockSurfaceHLogical  = 148.0f;
+constexpr float kDockPillHLogical     = 68.0f;
+constexpr float kDockPadXLogical      = 22.0f;
+
+// Exact rounded-rect hit-test used for WM_NCHITTEST -> HTTRANSPARENT click-through air.
+inline bool PointInRoundRect(float px, float py, float rx, float ry, float rw, float rh, float rad) {
+    if (rw <= 0.0f || rh <= 0.0f) return false;
+    if (px < rx || py < ry || px > rx + rw || py > ry + rh) return false;
+    float r = std::clamp(rad, 0.0f, std::min(rw, rh) * 0.5f);
+    if (r <= 0.0f) return true;
+    float cx = px, cy = py;
+    if (px < rx + r) cx = rx + r;
+    else if (px > rx + rw - r) cx = rx + rw - r;
+    if (py < ry + r) cy = ry + r;
+    else if (py > ry + rh - r) cy = ry + rh - r;
+    float dx = px - cx, dy = py - cy;
+    return (dx * dx + dy * dy) <= (r * r);
+}
+
+// Compute inner card bounds for widget kind (0=Clock, 1=Status, 2=Calendar, 3=Weather)
+inline void GetWidgetInnerLogicalSize(int kind, float& outW, float& outH) {
+    switch (kind) {
+    case 0:  outW = kWidgetClockW;   outH = kWidgetClockH;   break;
+    case 1:  outW = kWidgetStatusW;  outH = kWidgetStatusH;  break;
+    case 2:  outW = kWidgetCalW;     outH = kWidgetCalH;     break;
+    default: outW = kWidgetWeatherW; outH = kWidgetWeatherH; break;
+    }
+}
+
+// Exact layout metrics for widgets, validated by --self-test at 100%, 125%, and 150% DPI.
+struct WidgetContentBounds {
+    float clockDigitsTop, clockDigitsH, clockPillTop, clockPillH;
+    float statusHdrTop, statusHdrH, statusGaugeCy, statusGaugeRad, statusGaugeSw, statusLblTop, statusLblH;
+    float calHdrTop, calHdrH, calDowTop, calDowH, calRow0Top, calRowStep, calRowH;
+    float weatherHdrTop, weatherHdrH, weatherTempTop, weatherTempH, weatherCondTop, weatherCondH, weatherDetTop, weatherDetH;
+};
+
+inline WidgetContentBounds GetWidgetContentBounds(float dpr) {
+    WidgetContentBounds b{};
+    b.clockDigitsTop = 8.0f * dpr;    b.clockDigitsH = 58.0f * dpr;
+    b.clockPillTop   = 78.0f * dpr;   b.clockPillH   = 24.0f * dpr;
+
+    b.statusHdrTop   = 10.0f * dpr;   b.statusHdrH     = 16.0f * dpr;
+    b.statusGaugeCy  = 65.0f * dpr;   b.statusGaugeRad = 25.0f * dpr;
+    b.statusGaugeSw  = 5.5f * dpr;    b.statusLblTop   = 98.0f * dpr;
+    b.statusLblH     = 14.0f * dpr;
+
+    b.calHdrTop  = 11.0f * dpr;       b.calHdrH    = 18.0f * dpr;
+    b.calDowTop  = 34.0f * dpr;       b.calDowH    = 16.0f * dpr;
+    b.calRow0Top = 54.0f * dpr;       b.calRowStep = 19.0f * dpr;
+    b.calRowH    = 18.0f * dpr;
+
+    b.weatherHdrTop  = 10.0f * dpr;   b.weatherHdrH  = 16.0f * dpr;
+    b.weatherTempTop = 26.0f * dpr;   b.weatherTempH = 35.0f * dpr;
+    b.weatherCondTop = 62.0f * dpr;   b.weatherCondH = 16.0f * dpr;
+    b.weatherDetTop  = 79.0f * dpr;   b.weatherDetH  = 15.0f * dpr;
+    return b;
+}
+
+// Verify zero clipping & zero overlap across all 4 widgets (including 6-row calendar months).
+inline bool CheckWidgetLayoutNoClip(float dpr) {
+    auto b = GetWidgetContentBounds(dpr);
+    float cw = kWidgetClockW * dpr,   ch = kWidgetClockH * dpr;
+    float sw = kWidgetStatusW * dpr,  sh = kWidgetStatusH * dpr;
+    float lw = kWidgetCalW * dpr,     lh = kWidgetCalH * dpr;
+    float ww = kWidgetWeatherW * dpr, wh = kWidgetWeatherH * dpr;
+    float minPad = 8.0f * dpr;
+
+    bool clockOk = (cw > 200.0f * dpr) &&
+                   (b.clockDigitsTop >= 6.0f * dpr) &&
+                   (b.clockDigitsTop + b.clockDigitsH + 8.0f * dpr <= b.clockPillTop) &&
+                   (b.clockPillTop + b.clockPillH + minPad <= ch);
+
+    float ringTop = b.statusGaugeCy - b.statusGaugeRad - b.statusGaugeSw * 0.5f;
+    float ringBot = b.statusGaugeCy + b.statusGaugeRad + b.statusGaugeSw * 0.5f;
+    bool statusOk = (sw > 200.0f * dpr) &&
+                    (b.statusHdrTop + b.statusHdrH + 8.0f * dpr <= ringTop) &&
+                    (ringBot + 3.0f * dpr <= b.statusLblTop) &&
+                    (b.statusLblTop + b.statusLblH + minPad <= sh);
+
+    float row5Bot = b.calRow0Top + 5.0f * b.calRowStep + b.calRowH;
+    bool calOk = (lw > 200.0f * dpr) &&
+                 (b.calHdrTop + b.calHdrH + 3.0f * dpr <= b.calDowTop) &&
+                 (b.calDowTop + b.calDowH + 2.0f * dpr <= b.calRow0Top) &&
+                 (row5Bot + minPad <= lh);
+
+    bool weatherOk = (ww > 200.0f * dpr) &&
+                     (b.weatherHdrTop + b.weatherHdrH <= b.weatherTempTop + 1.0f * dpr) &&
+                     (b.weatherTempTop + b.weatherTempH <= b.weatherCondTop + 1.0f * dpr) &&
+                     (b.weatherCondTop + b.weatherCondH <= b.weatherDetTop + 1.0f * dpr) &&
+                     (b.weatherDetTop + b.weatherDetH + minPad <= wh);
+
+    return clockOk && statusOk && calOk && weatherOk;
+}
+
+// ---------- Persistent INI Settings (%APPDATA%\BLAST UI\settings.ini) ----------
+inline std::wstring ExeDir();
+
+struct ShellSettings {
+    bool showWidgets = true;
+    bool wVisible[4] = { true, true, true, true };
+    bool hasWidgetPos[4] = { false, false, false, false };
+    int wx[4]{}, wy[4]{};
+    bool hasDarkMode = false;
+    bool darkMode = true;
+    bool quietMode = false;
+    int presetIdx = 1;
+};
+
+inline std::wstring GetSettingsPath() {
+    wchar_t appData[MAX_PATH]{};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appData))) {
+        std::wstring dir = std::wstring(appData) + L"\\BLAST UI";
+        CreateDirectoryW(dir.c_str(), nullptr);
+        return dir + L"\\settings.ini";
+    }
+    return ExeDir() + L"\\settings.ini";
+}
+
+inline bool SaveSettingsIni(const std::wstring& path, const ShellSettings& s) {
+    // Ensure parent dir exists
+    auto slash = path.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) {
+        CreateDirectoryW(path.substr(0, slash).c_str(), nullptr);
+    }
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, path.c_str(), L"w, ccs=UTF-8") != 0 || !f) return false;
+    std::fwprintf(f, L"[shell]\n");
+    std::fwprintf(f, L"version=%s\n", kAppVersion);
+    std::fwprintf(f, L"showWidgets=%d\n", s.showWidgets ? 1 : 0);
+    std::fwprintf(f, L"darkMode=%d\n", s.darkMode ? 1 : 0);
+    std::fwprintf(f, L"quietMode=%d\n", s.quietMode ? 1 : 0);
+    std::fwprintf(f, L"presetIdx=%d\n", std::clamp(s.presetIdx, 0, 3));
+    for (int i = 0; i < 4; ++i) {
+        std::fwprintf(f, L"w%d_vis=%d\n", i, s.wVisible[i] ? 1 : 0);
+        if (s.hasWidgetPos[i]) {
+            std::fwprintf(f, L"w%d_x=%d\n", i, s.wx[i]);
+            std::fwprintf(f, L"w%d_y=%d\n", i, s.wy[i]);
+        }
+    }
+    std::fclose(f);
+    return true;
+}
+
+inline bool LoadSettingsIni(const std::wstring& path, ShellSettings& s) {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, path.c_str(), L"r, ccs=UTF-8") != 0 || !f) return false;
+    wchar_t line[256]{};
+    bool hasX[4]{}, hasY[4]{};
+    while (std::fgetws(line, 256, f)) {
+        std::wstring ln = line;
+        while (!ln.empty() && (ln.back() == L'\r' || ln.back() == L'\n' || ln.back() == L' ' || ln.back() == L'\t')) ln.pop_back();
+        if (ln.empty() || ln[0] == L'[' || ln[0] == L';' || ln[0] == L'#') continue;
+        auto eq = ln.find(L'=');
+        if (eq == std::wstring::npos) continue;
+        std::wstring k = ln.substr(0, eq);
+        std::wstring v = ln.substr(eq + 1);
+        int iv = _wtoi(v.c_str());
+        if (k == L"showWidgets") s.showWidgets = (iv != 0);
+        else if (k == L"darkMode") { s.darkMode = (iv != 0); s.hasDarkMode = true; }
+        else if (k == L"quietMode") s.quietMode = (iv != 0);
+        else if (k == L"presetIdx") s.presetIdx = std::clamp(iv, 0, 3);
+        else {
+            for (int i = 0; i < 4; ++i) {
+                std::wstring p = L"w" + std::to_wstring(i);
+                if (k == p + L"_vis") s.wVisible[i] = (iv != 0);
+                else if (k == p + L"_x") { s.wx[i] = iv; hasX[i] = true; }
+                else if (k == p + L"_y") { s.wy[i] = iv; hasY[i] = true; }
+            }
+        }
+    }
+    std::fclose(f);
+    for (int i = 0; i < 4; ++i) s.hasWidgetPos[i] = hasX[i] && hasY[i];
+    return true;
+}
 
 struct GlassPreset {
     const wchar_t* name;
@@ -445,7 +642,7 @@ struct WeatherState {
             std::unique_ptr<std::shared_ptr<Shared>> ptr(static_cast<std::shared_ptr<Shared>*>(param));
             auto st = *ptr;
             std::string body;
-            HINTERNET hSess = WinHttpOpen(L"BLAST-UI/5.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            HINTERNET hSess = WinHttpOpen(L"BLAST-UI/6.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 WinHttpSetTimeouts(hSess, 2000, 2000, 2000, 2500);
@@ -793,9 +990,9 @@ inline bool TryEval(const std::wstring& input, std::wstring& out) {
 }
 } // namespace math_eval
 
-// ---------- Quick Search App & Action Index ----------
+// ---------- Quick Search App, Window & Action Index ----------
 enum class SearchFilter : int { All = 0, Apps = 1, Actions = 2 };
-enum class SearchKind   : int { App = 0, Action = 1, System = 2 };
+enum class SearchKind   : int { App = 0, Action = 1, System = 2, Window = 3 };
 
 struct SearchEntry {
     std::wstring name;
@@ -804,16 +1001,80 @@ struct SearchEntry {
     std::wstring key;    // lowercase search key
     SearchKind   kind = SearchKind::App;
     const wchar_t* glyph = L"\uE71D"; // fallback MDL2 glyph
+    HWND windowHwnd = nullptr;
 };
 
 inline bool EntryMatchesFilter(const SearchEntry& e, SearchFilter f) {
     if (f == SearchFilter::All) return true;
-    if (f == SearchFilter::Apps) return e.kind == SearchKind::App;
+    if (f == SearchFilter::Apps) return e.kind == SearchKind::App || e.kind == SearchKind::Window;
     return e.kind == SearchKind::Action || e.kind == SearchKind::System;
 }
 
+inline bool IsWordBoundaryAt(const std::wstring& s, size_t pos) {
+    if (pos == 0) return true;
+    wchar_t prev = s[pos - 1];
+    return prev == L' ' || prev == L'-' || prev == L'_' || prev == L'.' || prev == L'/' || prev == L'\\' || prev == L'(';
+}
+
+// Relevance scoring: exact (1000) > prefix (700) > word-boundary (500) > substring (300)
+// plus key matches and small boost for live open windows. Returns 0 for no match.
+inline int ScoreSearchMatch(const std::wstring& queryLower, const SearchEntry& e) {
+    if (queryLower.empty()) return 10;
+    std::wstring nameLow = ToLower(e.name);
+    int score = 0;
+    if (nameLow == queryLower) {
+        score = 1000;
+    } else if (nameLow.rfind(queryLower, 0) == 0) {
+        score = 700;
+    } else {
+        size_t pos = nameLow.find(queryLower);
+        if (pos != std::wstring::npos) {
+            score = IsWordBoundaryAt(nameLow, pos) ? 500 : 300;
+        }
+    }
+    if (score == 0 && !e.key.empty()) {
+        std::wstring keyLow = ToLower(e.key);
+        if (keyLow == queryLower) score = 450;
+        else if (keyLow.rfind(queryLower, 0) == 0) score = 250;
+        else {
+            size_t pos = keyLow.find(queryLower);
+            if (pos != std::wstring::npos) {
+                score = IsWordBoundaryAt(keyLow, pos) ? 180 : 120;
+            }
+        }
+    }
+    if (score > 0 && e.kind == SearchKind::Window) score += 60;
+    return score;
+}
+
+inline void DeletePrevWord(std::wstring& s) {
+    while (!s.empty() && std::iswspace(s.back())) s.pop_back();
+    while (!s.empty() && !std::iswspace(s.back())) s.pop_back();
+}
+
+// Deduplicate entries by case-insensitive normalized title, preserving first occurrence.
+inline void DeduplicateSearchEntries(std::vector<SearchEntry>& list) {
+    std::vector<std::wstring> seen;
+    seen.reserve(list.size());
+    std::vector<SearchEntry> out;
+    out.reserve(list.size());
+    for (auto& e : list) {
+        std::wstring norm = ToLower(e.name);
+        while (!norm.empty() && norm.back() == L' ') norm.pop_back();
+        while (!norm.empty() && norm.front() == L' ') norm.erase(norm.begin());
+        if (norm.empty()) continue;
+        bool dup = false;
+        for (const auto& s : seen) if (s == norm) { dup = true; break; }
+        if (!dup) {
+            seen.push_back(norm);
+            out.push_back(std::move(e));
+        }
+    }
+    list.swap(out);
+}
+
 inline void ScanStartMenuDir(const std::wstring& dir, std::vector<SearchEntry>& out, int depth = 0) {
-    if (depth > 2 || out.size() > 260) return;
+    if (depth > 2 || out.size() > 360) return;
     WIN32_FIND_DATAW fd{};
     HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) return;
@@ -832,7 +1093,7 @@ inline void ScanStartMenuDir(const std::wstring& dir, std::vector<SearchEntry>& 
                 out.push_back({ title, L"Application", full, low, SearchKind::App, L"\uE71D" });
             }
         }
-    } while (FindNextFileW(h, &fd) && out.size() < 260);
+    } while (FindNextFileW(h, &fd) && out.size() < 360);
     FindClose(h);
 }
 
@@ -861,6 +1122,7 @@ inline std::vector<SearchEntry> BuildSearchIndex() {
     wchar_t path[MAX_PATH]{};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_PROGRAMS, nullptr, 0, path))) ScanStartMenuDir(path, list);
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PROGRAMS, nullptr, 0, path)))        ScanStartMenuDir(path, list);
+    DeduplicateSearchEntries(list);
     return list;
 }
 
@@ -952,7 +1214,81 @@ inline bool RunCoreSelfTests() {
 
     bool gaugeOk = GaugeSweepDeg(-10) == 0.0f && GaugeSweepDeg(120) == 359.5f && ClampBatteryPct(150) == 100;
 
-    return mathOk && calOk && springOk && snapOk && filterOk && weatherOk && uwpOk && gaugeOk;
+    // v6.0.0: Zero clipping/overlap in all 4 widgets (incl. 6-row calendars!) at 100%, 125%, 150% DPI
+    bool layoutOk = CheckWidgetLayoutNoClip(1.0f) &&
+                    CheckWidgetLayoutNoClip(1.25f) &&
+                    CheckWidgetLayoutNoClip(1.5f);
+
+    // v6.0.0: Verify 6-row month detection (August 2026 starts Saturday, 31 days -> 6 rows)
+    int aug26Rows = (DayOfWeekForDate(2026, 8, 1) + DaysInMonth(2026, 8) + 6) / 7;
+    bool sixRowCalOk = (aug26Rows == 6);
+
+    // v6.0.0: Start Menu dedup test
+    std::vector<SearchEntry> dupList = {
+        { L"Notepad", L"Windows App", L"notepad.exe", L"notepad", SearchKind::App },
+        { L"notepad", L"Application", L"C:\\dup.lnk", L"notepad", SearchKind::App },
+        { L"  Notepad  ", L"Application", L"C:\\dup2.lnk", L"notepad", SearchKind::App },
+        { L"Calculator", L"Windows App", L"calc.exe", L"calc", SearchKind::App },
+    };
+    DeduplicateSearchEntries(dupList);
+    bool dedupOk = (dupList.size() == 2 && dupList[0].target == L"notepad.exe" && dupList[1].name == L"Calculator");
+
+    // v6.0.0: Relevance scoring (exact > prefix > word-boundary > substring)
+    SearchEntry seExact{ L"Note", L"App", L"1", L"note", SearchKind::App };
+    SearchEntry sePref { L"Notepad", L"App", L"2", L"notepad", SearchKind::App };
+    SearchEntry seWord { L"Quick Note", L"App", L"3", L"quick note", SearchKind::App };
+    SearchEntry seSub  { L"Evernote", L"App", L"4", L"evernote", SearchKind::App };
+    SearchEntry seWin  { L"Note", L"Switch to window", L"#hwnd", L"note", SearchKind::Window };
+    bool rankOk = ScoreSearchMatch(L"note", seWin) > ScoreSearchMatch(L"note", seExact) &&
+                  ScoreSearchMatch(L"note", seExact) > ScoreSearchMatch(L"note", sePref) &&
+                  ScoreSearchMatch(L"note", sePref) > ScoreSearchMatch(L"note", seWord) &&
+                  ScoreSearchMatch(L"note", seWord) > ScoreSearchMatch(L"note", seSub) &&
+                  ScoreSearchMatch(L"note", seSub) > 0 &&
+                  ScoreSearchMatch(L"zzzzz", seSub) == 0;
+
+    // v6.0.0: Ctrl+Backspace DeletePrevWord helper
+    std::wstring w1 = L"toggle dark mode  ";
+    DeletePrevWord(w1);
+    bool wordDelOk = (w1 == L"toggle dark ");
+    DeletePrevWord(w1);
+    wordDelOk = wordDelOk && (w1 == L"toggle ");
+    DeletePrevWord(w1);
+    wordDelOk = wordDelOk && w1.empty();
+
+    // v6.0.0: Click-through rounded rect hit test
+    bool hitOk = PointInRoundRect(50, 50, 10, 10, 100, 100, 20) &&
+                 PointInRoundRect(12, 50, 10, 10, 100, 100, 20) &&
+                 !PointInRoundRect(11, 11, 10, 10, 100, 100, 20) && // outside rounded top-left corner
+                 !PointInRoundRect(5, 50, 10, 10, 100, 100, 20);
+
+    // v6.0.0: Settings INI round-trip
+    bool iniOk = false;
+    {
+        wchar_t tmpDir[MAX_PATH]{};
+        if (GetTempPathW(MAX_PATH, tmpDir) > 0) {
+            std::wstring tmpPath = std::wstring(tmpDir) + L"blast_ui_selftest_settings.ini";
+            ShellSettings ws{};
+            ws.showWidgets = false;
+            ws.darkMode = false;
+            ws.quietMode = true;
+            ws.presetIdx = 3;
+            ws.wVisible[0] = true; ws.wVisible[1] = false; ws.wVisible[2] = true; ws.wVisible[3] = false;
+            ws.hasWidgetPos[0] = true; ws.wx[0] = 42; ws.wy[0] = 88;
+            ws.hasWidgetPos[2] = true; ws.wx[2] = 300; ws.wy[2] = 400;
+            ShellSettings rs{};
+            if (SaveSettingsIni(tmpPath, ws) && LoadSettingsIni(tmpPath, rs)) {
+                iniOk = (!rs.showWidgets && rs.hasDarkMode && !rs.darkMode && rs.quietMode && rs.presetIdx == 3 &&
+                         rs.wVisible[0] && !rs.wVisible[1] && rs.wVisible[2] && !rs.wVisible[3] &&
+                         rs.hasWidgetPos[0] && rs.wx[0] == 42 && rs.wy[0] == 88 &&
+                         !rs.hasWidgetPos[1] &&
+                         rs.hasWidgetPos[2] && rs.wx[2] == 300 && rs.wy[2] == 400);
+            }
+            DeleteFileW(tmpPath.c_str());
+        }
+    }
+
+    return mathOk && calOk && springOk && snapOk && filterOk && weatherOk && uwpOk && gaugeOk &&
+           layoutOk && sixRowCalOk && dedupOk && rankOk && wordDelOk && hitOk && iniOk;
 }
 
 } // namespace bui

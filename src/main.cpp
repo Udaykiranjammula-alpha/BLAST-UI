@@ -1,7 +1,8 @@
-// BLAST UI v5.1 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
+// BLAST UI v6.0.0 by Udaykiran Jammula — Native Windows Liquid Glass Desktop Shell
 // License: MIT (see LICENSE and NOTICE.md).
 // Built from scratch using Win32, Direct3D 11, Direct2D, DirectWrite, DirectComposition,
 // DXGI Desktop Duplication, Core Audio COM, DDC/CI Brightness, WinHTTP Weather,
+// persistent INI settings, System Tray, Glass Toast Banner,
 // and the MIT-licensed shader/glass.hlsl (derived from BubuOS, Copyright (c) 2026 hellomyfriend19).
 
 #include "glass_renderer.hpp"
@@ -26,17 +27,20 @@ constexpr wchar_t kClsWCal[]     = L"BlastUI_WCal";
 constexpr wchar_t kClsWWeather[] = L"BlastUI_WWeather";
 constexpr wchar_t kClsPanel[]    = L"BlastUI_QuickPanel";
 constexpr wchar_t kClsSearch[]   = L"BlastUI_QuickSearch";
+constexpr wchar_t kClsToast[]    = L"BlastUI_Toast";
 
+constexpr UINT WM_TRAYICON   = WM_APP + 1;
 constexpr UINT HOTKEY_SEARCH = 101;
 constexpr UINT HOTKEY_TBAR   = 102;
 constexpr UINT HOTKEY_QUIT   = 103;
 
 enum MenuCmd : UINT {
     CMD_SEARCH = 3001, CMD_PANEL, CMD_WIDGETS, CMD_W_CLOCK, CMD_W_STATUS, CMD_W_CAL, CMD_W_WEATHER,
-    CMD_RESET_WIDGETS, CMD_TASKBAR, CMD_DARK, CMD_QUIET,
+    CMD_RESET_WIDGETS, CMD_TASKBAR, CMD_SHOW_TASKBAR, CMD_DARK, CMD_QUIET,
     CMD_PRESET_0, CMD_PRESET_1, CMD_PRESET_2, CMD_PRESET_3,
     CMD_SETTINGS, CMD_TASKMGR, CMD_SNIP, CMD_WIFI, CMD_LOCK, CMD_RELOAD,
-    CMD_SHORTCUTS, CMD_ABOUT, CMD_QUIT
+    CMD_WEATHER_REFRESH, CMD_SHORTCUTS, CMD_ABOUT, CMD_QUIT,
+    CMD_DOCK_OPEN, CMD_DOCK_FOCUS, CMD_DOCK_MINIMIZE, CMD_DOCK_CLOSE
 };
 
 struct DockItem {
@@ -137,8 +141,33 @@ struct ShellApp {
     int monX = 0, monY = 0, monW = 1920, monH = 1080;
     float dpr = 1.0f;
 
-    GlassSurface sMenu, sDock, sPanel, sSearch;
+    GlassSurface sMenu, sDock, sPanel, sSearch, sToast;
     WidgetWin wClock, wStatus, wCal, wWeather;
+
+    // System tray & settings
+    NOTIFYICONDATAW nid{};
+    bool trayAdded = false;
+    UINT wmTaskbarCreated = 0;
+    std::wstring settingsPath;
+
+    // Glass toast overlay state
+    SpringFloat toastAnim;
+    float toastTimer = 0.0f;
+    std::wstring toastText;
+    std::wstring toastGlyph = L"\uE946";
+    bool toastIsError = false;
+
+    // Dock right-click target state
+    HWND dockCtxHwnd = nullptr;
+    std::wstring dockCtxTarget;
+    std::wstring dockCtxLabel;
+
+    // Idle-aware dirty tracking
+    bool isLiveShell = false;
+    bool dirty = true;
+    WORD lastClockMinute = 65535;
+    bool lastCaretOn = true;
+    bool lastWeatherFetching = false;
 
     bool showWidgets = true;
     bool showPanel = false;
@@ -171,7 +200,15 @@ struct ShellApp {
     std::vector<DockItem> dock;
     std::unordered_map<HWND, ID2D1Bitmap*> liveIconCache;
     std::unordered_map<std::wstring, ID2D1Bitmap*> searchIconCache;
-    std::unordered_map<ID2D1DeviceContext*, ID2D1SolidColorBrush*> solidBrushCache;
+    struct DcCache {
+        ID2D1SolidColorBrush* solid = nullptr;
+        ID2D1GradientStopCollection* rimStops[4]{}; // [dark*2 + strong]
+        void Release() {
+            SafeRel(solid);
+            for (auto& gsc : rimStops) SafeRel(gsc);
+        }
+    };
+    std::unordered_map<ID2D1DeviceContext*, DcCache> dcCaches;
     int dockHover = -1;
     float mediaProgress = 0.38f;
     bool mediaPaused = false;
@@ -179,17 +216,39 @@ struct ShellApp {
     bool dockMouseIn = false;
     int lastDockCount = -1;
 
+    DcCache* GetDcCache(ID2D1DeviceContext* dc) {
+        if (!dc) return nullptr;
+        return &dcCaches[dc];
+    }
+
     ID2D1SolidColorBrush* GetSolidBrush(ID2D1DeviceContext* dc, D2D1_COLOR_F col) {
         if (!dc) return nullptr;
-        auto it = solidBrushCache.find(dc);
-        if (it == solidBrushCache.end() || !it->second) {
-            ID2D1SolidColorBrush* br = nullptr;
-            if (FAILED(dc->CreateSolidColorBrush(col, &br))) return nullptr;
-            solidBrushCache[dc] = br;
-            return br;
+        auto& c = dcCaches[dc];
+        if (!c.solid) {
+            if (FAILED(dc->CreateSolidColorBrush(col, &c.solid))) return nullptr;
+            return c.solid;
         }
-        it->second->SetColor(col);
-        return it->second;
+        c.solid->SetColor(col);
+        return c.solid;
+    }
+
+    ID2D1GradientStopCollection* GetRimStops(ID2D1DeviceContext* dc, bool dark, bool strong) {
+        if (!dc) return nullptr;
+        auto& c = dcCaches[dc];
+        int key = (dark ? 2 : 0) + (strong ? 1 : 0);
+        if (c.rimStops[key]) return c.rimStops[key];
+        float topA = dark ? (strong ? 0.58f : 0.42f) : (strong ? 0.94f : 0.84f);
+        float midA = dark ? 0.10f : 0.30f;
+        float botA = dark ? (strong ? 0.34f : 0.24f) : (strong ? 0.66f : 0.50f);
+        D2D1_GRADIENT_STOP stops[4] = {
+            { 0.00f, D2D1::ColorF(1.00f, 1.00f, 1.00f, topA) },
+            { 0.36f, D2D1::ColorF(0.92f, 0.96f, 1.00f, midA) },
+            { 0.70f, D2D1::ColorF(0.66f, 0.88f, 1.00f, midA * 1.15f) },
+            { 1.00f, dark ? D2D1::ColorF(0.72f, 0.88f, 1.00f, botA)
+                          : D2D1::ColorF(1.00f, 1.00f, 1.00f, botA) }
+        };
+        dc->CreateGradientStopCollection(stops, 4, &c.rimStops[key]);
+        return c.rimStops[key];
     }
 
     // Quick Panel interactive state
@@ -201,7 +260,9 @@ struct ShellApp {
 
     // Quick Search state
     std::vector<SearchEntry> index;
+    std::vector<SearchEntry> liveSearchEntries;
     std::wstring query;
+    bool querySelectedAll = false;
     std::wstring mathResult;
     SearchFilter searchFilter = SearchFilter::All;
     std::vector<const SearchEntry*> matches;
@@ -229,8 +290,155 @@ struct ShellApp {
         auto push = [&](HWND h) { if (h) v.push_back(h); };
         push(sMenu.hwnd); push(sDock.hwnd);
         push(wClock.surf.hwnd); push(wStatus.surf.hwnd); push(wCal.surf.hwnd); push(wWeather.surf.hwnd);
-        push(sPanel.hwnd); push(sSearch.hwnd);
+        push(sPanel.hwnd); push(sSearch.hwnd); push(sToast.hwnd);
         return v;
+    }
+
+    void MarkDirty() { dirty = true; }
+
+    void ShowToast(const std::wstring& text, const wchar_t* glyph = L"\uE946", bool isError = false, float duration = 2.2f) {
+        toastText = text;
+        toastGlyph = glyph ? glyph : L"\uE946";
+        toastIsError = isError;
+        toastTimer = duration;
+        MarkDirty();
+        if (sToast.hwnd && !hiddenForFullscreen) {
+            int tw = std::clamp(S(std::max(190.0f, gfx.MeasureTextWidth(toastText, gfx.fMenuBold, 420.0f * dpr) / std::max(0.5f, dpr) + 66.0f)), S(190.0f), S(480.0f));
+            int th = S(58.0f);
+            int tx = monX + (monW - tw) / 2;
+            int ty = monY + S(44.0f);
+            SetWindowPos(sToast.hwnd, HWND_TOPMOST, tx, ty, tw, th, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            gfx.ResizeSurface(sToast, static_cast<UINT>(tw), static_cast<UINT>(th));
+        }
+    }
+
+    void SaveCurrentSettings() {
+        if (!isLiveShell) return;
+        if (settingsPath.empty()) settingsPath = GetSettingsPath();
+        ShellSettings s{};
+        s.showWidgets = showWidgets;
+        s.darkMode = darkMode;
+        s.quietMode = quietMode;
+        s.presetIdx = presetIdx;
+        auto widgets = AllWidgets();
+        for (int i = 0; i < 4; ++i) {
+            s.wVisible[i] = widgets[i]->visible;
+            s.hasWidgetPos[i] = true;
+            s.wx[i] = static_cast<int>(std::lround(widgets[i]->x));
+            s.wy[i] = static_cast<int>(std::lround(widgets[i]->y));
+        }
+        SaveSettingsIni(settingsPath, s);
+    }
+
+    void LoadAndApplySettings() {
+        if (settingsPath.empty()) settingsPath = GetSettingsPath();
+        ShellSettings s{};
+        if (!LoadSettingsIni(settingsPath, s)) return;
+        showWidgets = s.showWidgets;
+        quietMode = s.quietMode;
+        presetIdx = std::clamp(s.presetIdx, 0, 3);
+        if (s.hasDarkMode) darkMode = s.darkMode;
+        auto widgets = AllWidgets();
+        for (int i = 0; i < 4; ++i) {
+            widgets[i]->visible = s.wVisible[i];
+            if (s.hasWidgetPos[i]) {
+                int cx = std::clamp<int>(s.wx[i], monX + 2, std::max<int>(monX + 2, monX + monW - widgets[i]->w - 2));
+                int cy = std::clamp<int>(s.wy[i], monY + S(36), std::max<int>(monY + S(36), monY + monH - widgets[i]->h - 2));
+                widgets[i]->x = static_cast<float>(cx);
+                widgets[i]->y = static_cast<float>(cy);
+                widgets[i]->animX.Snap(widgets[i]->x);
+                widgets[i]->animY.Snap(widgets[i]->y);
+            }
+        }
+    }
+
+    void AddTrayIcon(HWND hwnd) {
+        if (!hwnd) return;
+        ZeroMemory(&nid, sizeof(nid));
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = hwnd;
+        nid.uID = 1;
+        nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+        nid.uCallbackMessage = WM_TRAYICON;
+        nid.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+        if (!nid.hIcon) nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        wcscpy_s(nid.szTip, L"BLAST UI v6.0.0 — Liquid Glass Desktop Shell");
+        trayAdded = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
+    }
+
+    void RemoveTrayIcon() {
+        if (trayAdded) {
+            Shell_NotifyIconW(NIM_DELETE, &nid);
+            trayAdded = false;
+        }
+    }
+
+    void ShowTrayMenu(HWND owner) {
+        POINT pt{}; GetCursorPos(&pt);
+        HMENU m = CreatePopupMenu();
+        AppendMenuW(m, MF_STRING, CMD_SEARCH, L"Quick Search\tAlt+Space");
+        AppendMenuW(m, MF_STRING | (showPanel ? MF_CHECKED : 0), CMD_PANEL, L"Quick Panel");
+        AppendMenuW(m, MF_STRING | (showWidgets ? MF_CHECKED : 0), CMD_WIDGETS, L"Toggle Widgets");
+        AppendMenuW(m, MF_STRING, CMD_RESET_WIDGETS, L"Reset Layout");
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        HMENU styles = CreatePopupMenu();
+        for (int i = 0; i < 4; ++i) {
+            AppendMenuW(styles, MF_STRING | (presetIdx == i ? MF_CHECKED : 0), CMD_PRESET_0 + i, kPresets[i].name);
+        }
+        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(styles), L"Glass Styles");
+        AppendMenuW(m, MF_STRING, CMD_RELOAD, L"Reload glass.hlsl");
+        AppendMenuW(m, MF_STRING, CMD_SHOW_TASKBAR, L"Show Taskbar");
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI...");
+        AppendMenuW(m, MF_STRING, CMD_QUIT, L"Quit BLAST UI\tCtrl+Alt+Shift+Q");
+        SetForegroundWindow(owner);
+        TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, owner, nullptr);
+        PostMessageW(owner, WM_NULL, 0, 0);
+        DestroyMenu(m);
+    }
+
+    void ShowDockIconMenu(HWND owner, POINT screenPt, int idx) {
+        if (idx < 0 || idx >= static_cast<int>(dock.size())) {
+            ShowContextMenu(owner, screenPt);
+            return;
+        }
+        const auto& it = dock[idx];
+        dockCtxHwnd = it.runningHwnd;
+        dockCtxTarget = it.target;
+        dockCtxLabel = it.label;
+
+        if (!it.runningHwnd || !IsWindow(it.runningHwnd)) {
+            if (!it.target.empty()) {
+                HMENU m = CreatePopupMenu();
+                AppendMenuW(m, MF_STRING, CMD_DOCK_OPEN, (L"Open " + it.label).c_str());
+                AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+                AppendMenuW(m, MF_STRING, CMD_SEARCH, L"Quick Search\tAlt+Space");
+                AppendMenuW(m, MF_STRING | (showPanel ? MF_CHECKED : 0), CMD_PANEL, L"Quick Panel");
+                AppendMenuW(m, MF_STRING | (showWidgets ? MF_CHECKED : 0), CMD_WIDGETS, L"Desktop Widgets");
+                AppendMenuW(m, MF_STRING, CMD_RESET_WIDGETS, L"Reset Widget Layout");
+                AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+                AppendMenuW(m, MF_STRING, CMD_QUIT, L"Quit BLAST UI");
+                SetForegroundWindow(owner);
+                TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, screenPt.x, screenPt.y, 0, owner, nullptr);
+                DestroyMenu(m);
+                return;
+            }
+            ShowContextMenu(owner, screenPt);
+            return;
+        }
+
+        bool isMin = IsIconic(it.runningHwnd) != FALSE;
+        HMENU m = CreatePopupMenu();
+        AppendMenuW(m, MF_STRING, CMD_DOCK_FOCUS, isMin ? L"Restore Window" : L"Focus Window");
+        if (!isMin) AppendMenuW(m, MF_STRING, CMD_DOCK_MINIMIZE, L"Minimize Window");
+        if (!it.target.empty() && it.target[0] != L'#') {
+            AppendMenuW(m, MF_STRING, CMD_DOCK_OPEN, (L"Open New " + it.label).c_str());
+        }
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING, CMD_DOCK_CLOSE, L"Close Window");
+        SetForegroundWindow(owner);
+        TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, screenPt.x, screenPt.y, 0, owner, nullptr);
+        DestroyMenu(m);
     }
 
     WidgetWin* WidgetByHwnd(HWND h) {
@@ -368,7 +576,7 @@ struct ShellApp {
     int ComputeDockSurfaceW() const {
         int n = static_cast<int>(dock.size());
         bool hasDiv = n > static_cast<int>(pinnedDock.size());
-        float base = static_cast<float>(n) * 58.f + (hasDiv ? 18.f : 0.f) + 132.f;
+        float base = static_cast<float>(n) * 58.f + (hasDiv ? 18.f : 0.f) + kDockPadXLogical * 2.f + 88.f;
         return std::min(monW - S(20), S(base));
     }
 
@@ -377,40 +585,49 @@ struct ShellApp {
         if (count == lastDockCount || !sDock.hwnd) return;
         lastDockCount = count;
         int dw = ComputeDockSurfaceW();
-        int dh = S(148);
+        int dh = S(kDockSurfaceHLogical);
         int dx = monX + (monW - dw) / 2;
         int dy = monY + monH - dh;
         SetWindowPos(sDock.hwnd, nullptr, dx, dy, dw, dh, SWP_NOZORDER | SWP_NOACTIVATE);
         gfx.ResizeSurface(sDock, static_cast<UINT>(dw), static_cast<UINT>(dh));
+        MarkDirty();
     }
 
     void InitWidgetLayout(bool resetPositions = false) {
-        int x0 = monX + S(20);
-        int y0 = monY + S(50);
-        wClock.w   = S(246); wClock.h   = S(116);
-        wStatus.w  = S(246); wStatus.h  = S(116);
-        wCal.w     = S(246); wCal.h     = S(168);
-        wWeather.w = S(246); wWeather.h = S(98);
+        float pad = kWidgetPadLogical;
+        float gap = kWidgetGapLogical;
+        float cardX = 22.0f;
+        float c0Y = 50.0f;
+        float c1Y = c0Y + kWidgetClockH + gap;
+        float c2Y = c1Y + kWidgetStatusH + gap;
+        float c3Y = c2Y + kWidgetCalH + gap;
 
-        wClock.x   = static_cast<float>(x0); wClock.y   = static_cast<float>(y0);
-        wStatus.x  = static_cast<float>(x0); wStatus.y  = static_cast<float>(y0 + wClock.h + S(12));
-        wCal.x     = static_cast<float>(x0); wCal.y     = static_cast<float>(wStatus.y + wStatus.h + S(12));
-        wWeather.x = static_cast<float>(x0); wWeather.y = static_cast<float>(wCal.y + wCal.h + S(12));
+        wClock.w   = S(kWidgetClockW   + pad * 2.0f); wClock.h   = S(kWidgetClockH   + pad * 2.0f);
+        wStatus.w  = S(kWidgetStatusW  + pad * 2.0f); wStatus.h  = S(kWidgetStatusH  + pad * 2.0f);
+        wCal.w     = S(kWidgetCalW     + pad * 2.0f); wCal.h     = S(kWidgetCalH     + pad * 2.0f);
+        wWeather.w = S(kWidgetWeatherW + pad * 2.0f); wWeather.h = S(kWidgetWeatherH + pad * 2.0f);
 
-        // Keep weather clear of the bottom dock on shorter screens (e.g. 720p) both on startup & reset.
-        if (wWeather.y + wWeather.h > monY + monH - S(96)) {
-            wWeather.x = static_cast<float>(x0 + wClock.w + S(12));
-            wWeather.y = static_cast<float>(y0);
+        wClock.x   = static_cast<float>(monX + S(cardX - pad)); wClock.y   = static_cast<float>(monY + S(c0Y - pad));
+        wStatus.x  = static_cast<float>(monX + S(cardX - pad)); wStatus.y  = static_cast<float>(monY + S(c1Y - pad));
+        wCal.x     = static_cast<float>(monX + S(cardX - pad)); wCal.y     = static_cast<float>(monY + S(c2Y - pad));
+        wWeather.x = static_cast<float>(monX + S(cardX - pad)); wWeather.y = static_cast<float>(monY + S(c3Y - pad));
+
+        // Keep weather card clear of the bottom dock on shorter screens (e.g. <720p) both on startup & reset.
+        if (monY + S(c3Y + kWidgetWeatherH) > monY + monH - S(kDockPillHLogical + 22.0f)) {
+            wWeather.x = static_cast<float>(monX + S(cardX + kWidgetClockW + gap - pad));
+            wWeather.y = static_cast<float>(monY + S(c0Y - pad));
         }
 
         for (auto* w : AllWidgets()) {
             w->animX.Snap(w->x);
             w->animY.Snap(w->y);
             if (resetPositions && w->surf.hwnd) {
-                SetWindowPos(w->surf.hwnd, nullptr, static_cast<int>(w->x), static_cast<int>(w->y), 0, 0,
-                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                SetWindowPos(w->surf.hwnd, nullptr, static_cast<int>(w->x), static_cast<int>(w->y), w->w, w->h,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+                gfx.ResizeSurface(w->surf, static_cast<UINT>(w->w), static_cast<UINT>(w->h));
             }
         }
+        MarkDirty();
     }
 
     void ApplyWidgetVisibility() {
@@ -420,19 +637,54 @@ struct ShellApp {
                 ShowWindow(w->surf.hwnd, vis ? SW_SHOWNA : SW_HIDE);
             }
         }
+        MarkDirty();
     }
 
-    void LaunchTarget(const std::wstring& target) {
+    void SetPreset(int idx) {
+        presetIdx = std::clamp(idx, 0, 3);
+        SaveCurrentSettings();
+        ShowToast(std::wstring(L"Glass Style: ") + P().name, L"\uE790");
+    }
+
+    void ToggleDarkMode() {
+        darkMode = !darkMode;
+        SetSystemDarkMode(darkMode);
+        SaveCurrentSettings();
+        ShowToast(darkMode ? L"Dark Mode On" : L"Light Mode On", darkMode ? L"\uE708" : L"\uE706");
+    }
+
+    void ToggleQuietMode() {
+        quietMode = !quietMode;
+        SaveCurrentSettings();
+        ShowToast(quietMode ? L"Quiet Mode On" : L"Quiet Mode Off", L"\uE708");
+    }
+
+    void ReloadShaderWithToast() {
+        bool ok = gfx.LoadShaders(true);
+        if (ok) ShowToast(L"Reloaded glass.hlsl", L"\uE72C", false);
+        else    ShowToast(L"glass.hlsl compile error (kept previous)", L"\uE783", true, 3.2f);
+    }
+
+    void LaunchTarget(const std::wstring& target, HWND windowHwnd = nullptr) {
+        if (windowHwnd) {
+            ActivateWindow(windowHwnd);
+            return;
+        }
+        if (target.rfind(L"#hwnd:", 0) == 0) {
+            unsigned long long raw = wcstoull(target.c_str() + 6, nullptr, 16);
+            ActivateWindow(reinterpret_cast<HWND>(static_cast<uintptr_t>(raw)));
+            return;
+        }
         if (target == L"#search")       { ToggleSearch(); return; }
         if (target == L"#panel")        { TogglePanel(); return; }
-        if (target == L"#dark")         { darkMode = !darkMode; SetSystemDarkMode(darkMode); return; }
-        if (target == L"#quiet")        { quietMode = !quietMode; return; }
+        if (target == L"#dark")         { ToggleDarkMode(); return; }
+        if (target == L"#quiet")        { ToggleQuietMode(); return; }
         if (target == L"#taskbar")      { ToggleTaskbar(); return; }
         if (target == L"#widgets")      { ToggleWidgets(); return; }
-        if (target == L"#weather")      { wWeather.visible = !wWeather.visible; ApplyWidgetVisibility(); if (wWeather.visible) weather.TriggerRefresh(); return; }
-        if (target == L"#resetwidgets") { InitWidgetLayout(true); return; }
-        if (target == L"#preset")       { presetIdx = (presetIdx + 1) % 4; return; }
-        if (target == L"#reload")       { gfx.LoadShaders(true); return; }
+        if (target == L"#weather")      { wWeather.visible = !wWeather.visible; ApplyWidgetVisibility(); SaveCurrentSettings(); if (wWeather.visible) { weather.TriggerRefresh(); ShowToast(L"Refreshing weather...", L"\uE753"); } return; }
+        if (target == L"#resetwidgets") { InitWidgetLayout(true); SaveCurrentSettings(); ShowToast(L"Widget layout reset", L"\uE72C"); return; }
+        if (target == L"#preset")       { SetPreset((presetIdx + 1) % 4); return; }
+        if (target == L"#reload")       { ReloadShaderWithToast(); return; }
         if (target == L"#lock")         { LockWorkStation(); return; }
         if (target == L"#about")        { ShowAbout(); return; }
         if (target == L"#quit")         { PostQuitMessage(0); return; }
@@ -454,13 +706,18 @@ struct ShellApp {
     void ToggleTaskbar() {
         hideTaskbar = !hideTaskbar;
         SetTaskbarVisible(!hideTaskbar);
+        ShowToast(hideTaskbar ? L"Taskbar Hidden (Ctrl+Alt+T)" : L"Taskbar Shown", L"\uE740");
+        MarkDirty();
     }
     void ToggleWidgets() {
         showWidgets = !showWidgets;
         ApplyWidgetVisibility();
+        SaveCurrentSettings();
+        ShowToast(showWidgets ? L"Desktop Widgets Shown" : L"Desktop Widgets Hidden", L"\uE74C");
     }
     void TogglePanel() {
         showPanel = !showPanel;
+        MarkDirty();
         if (sPanel.hwnd) {
             if (showPanel) {
                 vol = audio.GetVolume();
@@ -477,12 +734,30 @@ struct ShellApp {
     }
     void ToggleSearch() {
         showSearch = !showSearch;
+        MarkDirty();
         if (sSearch.hwnd) {
             if (showSearch) {
                 query.clear();
+                querySelectedAll = false;
                 searchFilter = SearchFilter::All;
                 searchHover = -1;
                 caretPhase = 0.0f;
+                // Snapshot live open windows so Quick Search includes "Switch to window" results
+                liveWindows = EnumerateRunningWindows(OwnHwnds(), 12);
+                liveSearchEntries.clear();
+                for (const auto& lw : liveWindows) {
+                    wchar_t hbuf[32]{};
+                    swprintf_s(hbuf, L"#hwnd:%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(lw.hwnd)));
+                    SearchEntry se{};
+                    se.name = lw.title;
+                    se.subtitle = L"Switch to window";
+                    se.target = hbuf;
+                    se.key = ToLower(lw.title + L" " + lw.exeLower + L" window switch");
+                    se.kind = SearchKind::Window;
+                    se.glyph = L"\uE737";
+                    se.windowHwnd = lw.hwnd;
+                    liveSearchEntries.push_back(std::move(se));
+                }
                 UpdateSearchResults();
                 ShowWindow(sSearch.hwnd, SW_SHOW);
                 SetForegroundWindow(sSearch.hwnd);
@@ -494,15 +769,26 @@ struct ShellApp {
         mathResult.clear();
         matches.clear();
         searchSel = 0;
+        MarkDirty();
         if (!query.empty()) {
             math_eval::TryEval(query, mathResult);
             std::wstring q = ToLower(query);
-            for (const auto& e : index) {
-                if (!EntryMatchesFilter(e, searchFilter)) continue;
-                if (e.key.find(q) != std::wstring::npos || ToLower(e.name).find(q) != std::wstring::npos) {
-                    matches.push_back(&e);
-                    if (matches.size() >= 6) break;
-                }
+            struct Scored { const SearchEntry* e; int score; };
+            std::vector<Scored> scored;
+            auto consider = [&](const SearchEntry& e) {
+                if (!EntryMatchesFilter(e, searchFilter)) return;
+                int sc = ScoreSearchMatch(q, e);
+                if (sc > 0) scored.push_back({ &e, sc });
+            };
+            for (const auto& e : liveSearchEntries) consider(e);
+            for (const auto& e : index) consider(e);
+            std::stable_sort(scored.begin(), scored.end(), [](const Scored& a, const Scored& b) {
+                if (a.score != b.score) return a.score > b.score;
+                return ToLower(a.e->name) < ToLower(b.e->name);
+            });
+            for (const auto& sc : scored) {
+                matches.push_back(sc.e);
+                if (matches.size() >= 6) break;
             }
             // When evaluating a math expression, surface helpful app/action suggestions below the answer
             if (!mathResult.empty() && matches.empty()) {
@@ -515,6 +801,11 @@ struct ShellApp {
                 }
             }
         } else {
+            for (const auto& e : liveSearchEntries) {
+                if (!EntryMatchesFilter(e, searchFilter)) continue;
+                matches.push_back(&e);
+                if (matches.size() >= 2) break;
+            }
             for (const auto& e : index) {
                 if (!EntryMatchesFilter(e, searchFilter)) continue;
                 matches.push_back(&e);
@@ -524,6 +815,11 @@ struct ShellApp {
     }
 
     ID2D1Bitmap* GetSearchEntryIcon(ID2D1DeviceContext* dc, const SearchEntry& e) {
+        if (e.kind == SearchKind::Window && e.windowHwnd) {
+            auto cit = liveIconCache.find(e.windowHwnd);
+            if (cit != liveIconCache.end()) return cit->second;
+            return nullptr;
+        }
         if (e.kind != SearchKind::App || e.target.empty() || e.target[0] == L'#') return nullptr;
         auto it = searchIconCache.find(e.target);
         if (it != searchIconCache.end()) return it->second;
@@ -545,26 +841,34 @@ struct ShellApp {
 
     void ShowShortcuts() {
         MessageBoxW(sMenu.hwnd,
-            L"BLAST UI v5.1 Keyboard & Mouse Shortcuts:\n\n"
-            L"  Alt + Space              Quick Search & Calculator\n"
+            L"BLAST UI v6.0.0 Keyboard & Mouse Shortcuts:\n\n"
+            L"  Alt + Space              Quick Search, Windows & Calculator\n"
             L"  Tab (in Search)          Cycle filter (All / Apps / Actions)\n"
+            L"  Ctrl+A / C / V           Select all / Copy / Paste in Search\n"
+            L"  Ctrl + Backspace         Delete previous word in Search\n"
             L"  Ctrl + Alt + T           Toggle Windows Taskbar (with watchdog)\n"
             L"  Ctrl + Alt + Shift + Q   Quit & Restore Windows Taskbar\n\n"
             L"  Drag any Widget          Move independently (magnetic snapping!)\n"
             L"  Scroll on Menu Volume    Adjust master volume\n"
             L"  Click Running Dock Icon  Focus / Restore / Minimize window\n"
-            L"  Right-click Shell        Context menu & Glass Styles",
+            L"  Right-click Dock Icon    Focus / Minimize / Open New / Close\n"
+            L"  System Tray Icon         Quick Panel, Styles, Reload, Show Taskbar",
             L"BLAST UI Shortcuts", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
     }
 
     void ShowAbout() {
+        wchar_t dupBuf[128]{};
+        if (gfx.usingLiveCapture) swprintf_s(dupBuf, L"DXGI Desktop Duplication (live)");
+        else if (gfx.dupPermanentFail) swprintf_s(dupBuf, L"Fallback wallpaper (DXGI 0x%08lX)", static_cast<unsigned long>(gfx.lastDupHr));
+        else swprintf_s(dupBuf, L"Fallback ambient wallpaper");
         std::wstring msg =
             std::wstring(kAppFullName) + L"\n"
             L"Version " + kAppVersion + L" (Native Liquid Glass Desktop Shell)\n\n"
             L"GPU: " + gfx.gpuName + L"\n"
-            L"Desktop Capture: " + (gfx.usingLiveCapture ? L"DXGI Desktop Duplication (live)" : L"Fallback ambient wallpaper") + L"\n"
+            L"Desktop Capture: " + dupBuf + L"\n"
             L"Brightness Control: " + (bright.hardwareSupported ? L"DDC/CI Hardware" : L"Display Software Fallback") + L"\n"
-            L"Shader: " + gfx.shaderStatus + L" (preset: " + P().name + L")\n\n"
+            L"Shader: " + gfx.shaderStatus + L" (preset: " + P().name + L")\n"
+            L"Settings: " + (settingsPath.empty() ? GetSettingsPath() : settingsPath) + L"\n\n"
             L"Built 100% from scratch in MIT C++ / Direct3D 11 / Direct2D / DirectComposition\n"
             L"using the MIT-licensed glass.hlsl shader derived from BubuOS\n"
             L"(Copyright (c) 2026 hellomyfriend19). See LICENSE and NOTICE.md.";
@@ -598,7 +902,7 @@ struct ShellApp {
 
     void ShowAppDropdown(HWND owner, POINT screenPt) {
         HMENU m = CreatePopupMenu();
-        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v5.1...");
+        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v6.0...");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         for (int i = 0; i < 4; ++i)
             AppendMenuW(m, MF_STRING | (presetIdx == i ? MF_CHECKED : 0), CMD_PRESET_0 + i,
@@ -635,7 +939,7 @@ struct ShellApp {
         HMENU m = CreatePopupMenu();
         AppendMenuW(m, MF_STRING, CMD_SHORTCUTS, L"Keyboard Shortcuts...");
         AppendMenuW(m, MF_STRING, CMD_RELOAD, L"Hot-Reload glass.hlsl");
-        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v5.1...");
+        AppendMenuW(m, MF_STRING, CMD_ABOUT, L"About BLAST UI v6.0...");
         SetForegroundWindow(owner);
         TrackPopupMenu(m, TPM_LEFTALIGN | TPM_TOPALIGN, screenPt.x, screenPt.y, 0, owner, nullptr);
         DestroyMenu(m);
@@ -662,18 +966,7 @@ struct ShellApp {
                                                    : D2D1::ColorF(0.05f, 0.12f, 0.26f, strong ? 0.16f : 0.11f))) {
             dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x - 0.5f, y - 0.5f, x + w + 0.5f, y + h + 0.5f), r + 0.5f, r + 0.5f), obr, 0.9f);
         }
-        float topA = darkMode ? (strong ? 0.58f : 0.42f) : (strong ? 0.94f : 0.84f);
-        float midA = darkMode ? 0.10f : 0.30f;
-        float botA = darkMode ? (strong ? 0.34f : 0.24f) : (strong ? 0.66f : 0.50f);
-        D2D1_GRADIENT_STOP stops[4] = {
-            { 0.00f, D2D1::ColorF(1.00f, 1.00f, 1.00f, topA) },
-            { 0.36f, D2D1::ColorF(0.92f, 0.96f, 1.00f, midA) },
-            { 0.70f, D2D1::ColorF(0.66f, 0.88f, 1.00f, midA * 1.15f) },
-            { 1.00f, darkMode ? D2D1::ColorF(0.72f, 0.88f, 1.00f, botA)
-                              : D2D1::ColorF(1.00f, 1.00f, 1.00f, botA) }
-        };
-        ID2D1GradientStopCollection* gsc = nullptr;
-        if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 4, &gsc))) {
+        if (ID2D1GradientStopCollection* gsc = GetRimStops(dc, darkMode, strong)) {
             ID2D1LinearGradientBrush* lg = nullptr;
             if (SUCCEEDED(dc->CreateLinearGradientBrush(
                     D2D1::LinearGradientBrushProperties(D2D1::Point2F(x, y), D2D1::Point2F(x + w, y + h)),
@@ -681,7 +974,6 @@ struct ShellApp {
                 dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), lg, sw);
                 lg->Release();
             }
-            gsc->Release();
         }
     }
     void FillSpecularTop(ID2D1DeviceContext* dc, float x, float y, float w, float h, float r, float topAlpha = 0.22f) {
@@ -814,7 +1106,9 @@ struct ShellApp {
             }
         }
         DrawTxtCentered(dc, valStr, gfx.fStatNum, cx - rad, cy - 10 * dpr, rad * 2.f, 20 * dpr, th.textPrimary);
-        DrawTxtCentered(dc, lblStr, gfx.fMicro, cx - rad - 8 * dpr, cy + rad + 5 * dpr, (rad + 8 * dpr) * 2.f, 14 * dpr, th.textMuted);
+        auto wb = GetWidgetContentBounds(dpr);
+        float lblY = cy + (wb.statusLblTop - wb.statusGaugeCy);
+        DrawTxtCentered(dc, lblStr, gfx.fMicro, cx - rad - 8 * dpr, lblY, (rad + 8 * dpr) * 2.f, wb.statusLblH, th.textMuted);
     }
 
     void DrawDockIconOrBadge(ID2D1DeviceContext* dc, const DockItem& it, float ix, float iy, float sz) {
@@ -1038,8 +1332,8 @@ struct ShellApp {
         int n = static_cast<int>(dock.size());
         int pinCount = static_cast<int>(pinnedDock.size());
         bool hasDiv = n > pinCount;
-        float baseIcon = 48.f * dpr, gap = 10.f * dpr, padX = 22.f * dpr, divW = 16.f * dpr;
-        dockH = 68.f * dpr;
+        float baseIcon = 48.f * dpr, gap = 10.f * dpr, padX = kDockPadXLogical * dpr, divW = 16.f * dpr;
+        dockH = kDockPillHLogical * dpr;
         dockW = n * baseIcon + (n - 1) * gap + (hasDiv ? divW : 0.f) + padX * 2;
         dockX = (W - dockW) * 0.5f;
         dockY = H - dockH - 12.f * dpr;
@@ -1143,6 +1437,7 @@ struct ShellApp {
 
     void DrawClockWidgetContent(ID2D1DeviceContext* dc, float x, float y, float w, float h, const SYSTEMTIME& st) {
         auto th = T();
+        auto wb = GetWidgetContentBounds(dpr);
         FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.50f, 24.f * dpr, darkMode ? 0.20f : 0.48f);
         StrokeGlassRim(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 24.f * dpr, 1.25f, true);
         const wchar_t* days[] = { L"Sunday",L"Monday",L"Tuesday",L"Wednesday",L"Thursday",L"Friday",L"Saturday" };
@@ -1150,11 +1445,10 @@ struct ShellApp {
         wchar_t hm[16]{}, dt[64]{};
         swprintf_s(hm, L"%02d:%02d", st.wHour, st.wMinute);
         swprintf_s(dt, L"%s, %s %d", days[st.wDayOfWeek], mons[st.wMonth], st.wDay);
-        // Subtle live indicator dot + bold tabular clock
-        DrawTxt(dc, hm, gfx.fClock, x, y + 10 * dpr, w, 62 * dpr, th.textPrimary);
-        // Frosted glass date pill cleanly centered below
-        float pillW = 148.f * dpr, pillH = 24.f * dpr;
-        float px = x + (w - pillW) * 0.5f, py = y + h - 34.f * dpr;
+        // Generously spaced bold tabular clock above frosted date pill (zero overlap at any DPI)
+        DrawTxt(dc, hm, gfx.fClock, x, y + wb.clockDigitsTop, w, wb.clockDigitsH, th.textPrimary);
+        float pillW = 152.f * dpr, pillH = wb.clockPillH;
+        float px = x + (w - pillW) * 0.5f, py = y + wb.clockPillTop;
         FillRound(dc, px, py, pillW, pillH, pillH * 0.5f,
                   darkMode ? D2D1::ColorF(1, 1, 1, 0.14f) : D2D1::ColorF(0.05f, 0.14f, 0.30f, 0.09f));
         StrokeRound(dc, px + 0.5f, py + 0.5f, pillW - 1, pillH - 1, pillH * 0.5f, th.rim, 0.8f);
@@ -1163,21 +1457,22 @@ struct ShellApp {
 
     void DrawStatusWidgetContent(ID2D1DeviceContext* dc, float x, float y, float w, float h) {
         auto th = T();
+        auto wb = GetWidgetContentBounds(dpr);
         FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.45f, 24.f * dpr, darkMode ? 0.20f : 0.48f);
         StrokeGlassRim(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 24.f * dpr, 1.25f, true);
-        DrawTxt(dc, L"SYSTEM STATUS", gfx.fMicro, x + 16 * dpr, y + 10 * dpr, 120 * dpr, 16 * dpr,
+        DrawTxt(dc, L"SYSTEM STATUS", gfx.fMicro, x + 16 * dpr, y + wb.statusHdrTop, 120 * dpr, wb.statusHdrH,
                 darkMode ? D2D1::ColorF(0.66f, 0.88f, 1.0f, 0.94f) : D2D1::ColorF(0.06f, 0.34f, 0.78f, 0.94f));
         if (stats.ramTotalGB > 0.5f) {
             wchar_t mem[32]{};
             swprintf_s(mem, L"%.1f/%.0f GB", stats.ramUsedGB, stats.ramTotalGB);
             DWRITE_TEXT_ALIGNMENT prev = gfx.fMicro->GetTextAlignment();
             gfx.fMicro->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-            DrawTxt(dc, mem, gfx.fMicro, x + w - 98 * dpr, y + 10 * dpr, 82 * dpr, 16 * dpr, th.textMuted);
+            DrawTxt(dc, mem, gfx.fMicro, x + w - 98 * dpr, y + wb.statusHdrTop, 82 * dpr, wb.statusHdrH, th.textMuted);
             gfx.fMicro->SetTextAlignment(prev);
         }
-        // Iconic 3-ring radial gauges (CPU, RAM, BAT or UP)
-        float rad = 24.5f * dpr, sw = 5.5f * dpr;
-        float cy = y + 60.f * dpr;
+        // Iconic 3-ring radial gauges (CPU, RAM, BAT or UP) with generous bottom margin
+        float rad = wb.statusGaugeRad, sw = wb.statusGaugeSw;
+        float cy = y + wb.statusGaugeCy;
         float span = (w - 32.f * dpr) / 3.f;
         float cx0 = x + 16.f * dpr + span * 0.5f;
         float cx1 = cx0 + span;
@@ -1203,6 +1498,7 @@ struct ShellApp {
 
     void DrawCalendarWidgetContent(ID2D1DeviceContext* dc, float x, float y, float w, float h, const SYSTEMTIME& st) {
         auto th = T();
+        auto wb = GetWidgetContentBounds(dpr);
         FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.36f, 24.f * dpr, darkMode ? 0.20f : 0.48f);
         StrokeGlassRim(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 24.f * dpr, 1.25f, true);
         const wchar_t* mons[] = { L"",L"JANUARY",L"FEBRUARY",L"MARCH",L"APRIL",L"MAY",L"JUNE",
@@ -1211,13 +1507,13 @@ struct ShellApp {
         wchar_t hdr[48]{}, badge[24]{};
         swprintf_s(hdr, L"%s %d", mons[st.wMonth], st.wYear);
         swprintf_s(badge, L"%s %d", shDays[st.wDayOfWeek], st.wDay);
-        DrawTxt(dc, hdr, gfx.fMicro, x + 16 * dpr, y + 11 * dpr, 140 * dpr, 18 * dpr,
+        DrawTxt(dc, hdr, gfx.fMicro, x + 16 * dpr, y + wb.calHdrTop, 140 * dpr, wb.calHdrH,
                 darkMode ? D2D1::ColorF(0.62f, 0.88f, 1.0f, 0.98f) : D2D1::ColorF(0.06f, 0.38f, 0.88f, 0.98f));
         // Right-aligned mini today pill
-        float bw = 50.f * dpr, bh = 16.f * dpr;
-        FillRound(dc, x + w - bw - 14 * dpr, y + 11.5f * dpr, bw, bh, bh * 0.5f,
+        float bw = 52.f * dpr, bh = 16.f * dpr;
+        FillRound(dc, x + w - bw - 14 * dpr, y + wb.calHdrTop + 1.f * dpr, bw, bh, bh * 0.5f,
                   D2D1::ColorF(0.10f, 0.54f, 1.00f, darkMode ? 0.42f : 0.22f));
-        DrawTxtCentered(dc, badge, gfx.fKey, x + w - bw - 14 * dpr, y + 11.5f * dpr, bw, bh,
+        DrawTxtCentered(dc, badge, gfx.fKey, x + w - bw - 14 * dpr, y + wb.calHdrTop + 1.f * dpr, bw, bh,
                         darkMode ? D2D1::ColorF(0.92f, 0.97f, 1.0f, 0.98f) : D2D1::ColorF(0.06f, 0.32f, 0.78f, 0.98f));
 
         const wchar_t* dow[7] = { L"S",L"M",L"T",L"W",L"T",L"F",L"S" };
@@ -1227,7 +1523,7 @@ struct ShellApp {
             D2D1_COLOR_F dcCol = (c == 0 || c == 6)
                 ? D2D1::ColorF(th.textMuted.r, th.textMuted.g, th.textMuted.b, th.textMuted.a * 0.72f)
                 : th.textMuted;
-            DrawTxtCentered(dc, dow[c], gfx.fMicro, gridX + c * cellW, y + 32 * dpr, cellW, 16 * dpr, dcCol);
+            DrawTxtCentered(dc, dow[c], gfx.fMicro, gridX + c * cellW, y + wb.calDowTop, cellW, wb.calDowH, dcCol);
         }
         int dim = DaysInMonth(st.wYear, st.wMonth);
         int startDow = DayOfWeekForDate(st.wYear, st.wMonth, 1);
@@ -1236,17 +1532,17 @@ struct ShellApp {
             for (int c = 0; c < 7 && day <= dim; ++c) {
                 if (r == 0 && c < startDow) continue;
                 float cx = gridX + c * cellW;
-                float cy = y + 51 * dpr + r * 18.2f * dpr;
+                float cy = y + wb.calRow0Top + r * wb.calRowStep;
                 if (day == st.wDay) {
                     float pill = 18.f * dpr;
-                    float px = cx + (cellW - pill) * 0.5f, py = cy - 0.5f * dpr;
+                    float px = cx + (cellW - pill) * 0.5f, py = cy;
                     FillGradientBar(dc, px, py, pill, pill, pill * 0.5f,
                                     D2D1::ColorF(0.22f, 0.68f, 1.00f, 0.98f), D2D1::ColorF(0.06f, 0.40f, 0.96f, 0.98f), true);
                     StrokeRound(dc, px + 0.5f, py + 0.5f, pill - 1.f, pill - 1.f, pill * 0.5f, D2D1::ColorF(1, 1, 1, 0.55f), 0.9f);
                 }
                 D2D1_COLOR_F numCol = (day == st.wDay) ? D2D1::ColorF(1, 1, 1, 1)
                     : (c == 0 || c == 6) ? th.textSecondary : th.textPrimary;
-                DrawTxtCentered(dc, std::to_wstring(day), gfx.fSmall, cx, cy, cellW, 17 * dpr, numCol);
+                DrawTxtCentered(dc, std::to_wstring(day), gfx.fSmall, cx, cy, cellW, wb.calRowH, numCol);
                 day++;
             }
         }
@@ -1256,36 +1552,37 @@ struct ShellApp {
                                   const std::wstring& temp, const std::wstring& cond, const std::wstring& detail,
                                   const std::wstring& glyph, bool ok) {
         auto th = T();
+        auto wb = GetWidgetContentBounds(dpr);
         FillSpecularTop(dc, x + 1, y + 1, w - 2, h * 0.48f, 24.f * dpr, darkMode ? 0.20f : 0.48f);
         StrokeGlassRim(dc, x + 0.5f, y + 0.5f, w - 1, h - 1, 24.f * dpr, 1.25f, true);
-        DrawTxt(dc, L"WEATHER", gfx.fMicro, x + 16 * dpr, y + 10 * dpr, 84 * dpr, 16 * dpr,
+        DrawTxt(dc, L"WEATHER", gfx.fMicro, x + 16 * dpr, y + wb.weatherHdrTop, 84 * dpr, wb.weatherHdrH,
                 darkMode ? D2D1::ColorF(0.66f, 0.88f, 1.0f, 0.92f) : D2D1::ColorF(0.06f, 0.34f, 0.78f, 0.92f));
         // Strictly right-aligned Live / Refresh status badge with dynamically measured green dot!
         DWRITE_TEXT_ALIGNMENT prev = gfx.fMicro->GetTextAlignment();
         gfx.fMicro->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
         std::wstring stLbl = ok ? L"Live" : L"Refresh";
-        DrawTxt(dc, stLbl, gfx.fMicro, x + w - 78 * dpr, y + 10 * dpr, 62 * dpr, 16 * dpr, th.textMuted);
+        DrawTxt(dc, stLbl, gfx.fMicro, x + w - 78 * dpr, y + wb.weatherHdrTop, 62 * dpr, wb.weatherHdrH, th.textMuted);
         gfx.fMicro->SetTextAlignment(prev);
         if (ok) {
             float liveW = gfx.MeasureTextWidth(stLbl, gfx.fMicro, 64.f * dpr);
-            FillRound(dc, x + w - 16 * dpr - liveW - 11 * dpr, y + 15 * dpr, 6 * dpr, 6 * dpr, 3 * dpr, D2D1::ColorF(0.28f, 0.92f, 0.60f, 0.98f));
+            FillRound(dc, x + w - 16 * dpr - liveW - 11 * dpr, y + wb.weatherHdrTop + 5 * dpr, 6 * dpr, 6 * dpr, 3 * dpr, D2D1::ColorF(0.28f, 0.92f, 0.60f, 0.98f));
         }
         // Soft atmospheric halo behind weather glyph
         D2D1_COLOR_F glowInner = ok ? D2D1::ColorF(1.0f, 0.82f, 0.28f, darkMode ? 0.38f : 0.28f)
                                     : D2D1::ColorF(0.54f, 0.78f, 1.0f, 0.22f);
-        FillRadialGlow(dc, x + 40 * dpr, y + 54 * dpr, 28 * dpr, 28 * dpr, glowInner, D2D1::ColorF(glowInner.r, glowInner.g, glowInner.b, 0.0f));
-        DrawTxt(dc, glyph, gfx.fIconLg, x + 16 * dpr, y + 32 * dpr, 48 * dpr, 44 * dpr,
+        FillRadialGlow(dc, x + 40 * dpr, y + 58 * dpr, 28 * dpr, 28 * dpr, glowInner, D2D1::ColorF(glowInner.r, glowInner.g, glowInner.b, 0.0f));
+        DrawTxt(dc, glyph, gfx.fIconLg, x + 16 * dpr, y + 36 * dpr, 48 * dpr, 44 * dpr,
                 ok ? (darkMode ? D2D1::ColorF(1.0f, 0.86f, 0.36f, 0.98f) : D2D1::ColorF(0.92f, 0.56f, 0.04f, 0.98f)) : th.textSecondary);
-        DrawTxt(dc, temp, gfx.fTemp, x + 70 * dpr, y + 23 * dpr, w - 84 * dpr, 35 * dpr, th.textPrimary);
-        DrawTxt(dc, cond, gfx.fSmall, x + 72 * dpr, y + 57 * dpr, w - 88 * dpr, 16 * dpr, th.textSecondary);
+        DrawTxt(dc, temp, gfx.fTemp, x + 70 * dpr, y + wb.weatherTempTop, w - 84 * dpr, wb.weatherTempH, th.textPrimary);
+        DrawTxt(dc, cond, gfx.fSmall, x + 72 * dpr, y + wb.weatherCondTop, w - 88 * dpr, wb.weatherCondH, th.textSecondary);
         if (!detail.empty()) {
-            DrawTxt(dc, detail, gfx.fDetail, x + 72 * dpr, y + 73 * dpr, w - 88 * dpr, 14 * dpr, th.textMuted);
+            DrawTxt(dc, detail, gfx.fDetail, x + 72 * dpr, y + wb.weatherDetTop, w - 88 * dpr, wb.weatherDetH, th.textMuted);
         }
     }
 
     void RenderWidgetWin(WidgetWin& ww, int kind) {
         if (!ww.surf.hwnd || !ww.visible) return;
-        float pad = 10.f * dpr;
+        float pad = kWidgetPadLogical * dpr;
         float cw = static_cast<float>(ww.surf.w) - pad * 2.f;
         float ch = static_cast<float>(ww.surf.h) - pad * 2.f;
         DrawWidgetShell(ww.surf, ww.animX.val - monX, ww.animY.val - monY, pad, cw, ch, ww.hoverAnim);
@@ -1408,7 +1705,7 @@ struct ShellApp {
         float vpX = qx + qw - vpW - 14 * dpr, vpY = qy + 14 * dpr;
         FillRound(dc, vpX, vpY, vpW, vpH, vpH * 0.5f, D2D1::ColorF(darkMode ? 1.f : 0.08f, darkMode ? 1.f : 0.16f, darkMode ? 1.f : 0.30f, darkMode ? 0.12f : 0.10f));
         StrokeRound(dc, vpX + 0.5f, vpY + 0.5f, vpW - 1, vpH - 1, vpH * 0.5f, th.rim, 0.8f);
-        DrawTxtCentered(dc, L"v5.1", gfx.fKey, vpX, vpY, vpW, vpH, th.textSecondary);
+        DrawTxtCentered(dc, L"v6.0", gfx.fKey, vpX, vpY, vpW, vpH, th.textSecondary);
 
         const wchar_t* titles[6] = { L"Wi-Fi", L"Dark Mode", L"Quiet Mode", L"Taskbar", L"Widgets", L"Glass Style" };
         const wchar_t* glyphs[6] = { wifiOnline ? L"\uE701" : L"\uE871", L"\uE793", L"\uE708", L"\uE740", L"\uE74C", L"\uE790" };
@@ -1612,7 +1909,12 @@ struct ShellApp {
         DrawTxt(dc, L"\uE721", gfx.fIcon, sx + 18 * dpr, sy + 13 * dpr, 28 * dpr, 36 * dpr,
                 darkMode ? D2D1::ColorF(0.66f, 0.88f, 1.0f, 0.96f) : D2D1::ColorF(0.06f, 0.42f, 0.92f, 0.96f));
         float textX = sx + 52 * dpr;
-        std::wstring disp = query.empty() ? L"Search apps, actions, or type math (e.g. 15% of 80)..." : query;
+        if (querySelectedAll && !query.empty()) {
+            float qwSel = std::min(sw - 90 * dpr, gfx.MeasureTextWidth(query, gfx.fSearch, sw - 90 * dpr) + 4.0f * dpr);
+            FillRound(dc, textX - 2.0f * dpr, sy + 18 * dpr, qwSel, 26 * dpr, 5.0f * dpr,
+                      D2D1::ColorF(0.18f, 0.58f, 1.00f, darkMode ? 0.42f : 0.28f));
+        }
+        std::wstring disp = query.empty() ? L"Search apps, windows, actions, or math..." : query;
         D2D1_COLOR_F qcol = query.empty() ? th.textMuted : th.textPrimary;
         DrawTxt(dc, disp, gfx.fSearch, textX, sy + 11 * dpr, sw - 76 * dpr, 40 * dpr, qcol);
 
@@ -1696,6 +1998,7 @@ struct ShellApp {
             } else {
                 D2D1_COLOR_F bc = (e->kind == SearchKind::Action) ? D2D1::ColorF(0.48f, 0.30f, 0.98f, 0.92f)
                                 : (e->kind == SearchKind::System) ? D2D1::ColorF(0.30f, 0.42f, 0.56f, 0.92f)
+                                : (e->kind == SearchKind::Window) ? D2D1::ColorF(0.08f, 0.72f, 0.62f, 0.92f)
                                                                   : D2D1::ColorF(0.10f, 0.50f, 0.96f, 0.92f);
                 FillRound(dc, bx, by, bsz, bsz, 7.5f * dpr, bc);
                 FillSpecularTop(dc, bx + 1, by + 1, bsz - 2, bsz * 0.5f, 7.f * dpr, 0.28f);
@@ -1751,10 +2054,105 @@ struct ShellApp {
         s.swap->Present(0, 0);
     }
 
-    // ---------- Export Real Preview Composite BMP (for --preview-shot / --preview-shot-light) ----------
-    bool SavePreviewBmp(const std::wstring& outPath, bool lightTheme = false) {
-        UINT W = 1280, H = 720;
-        dpr = 1.0f;
+    // Shared helper to copy text to Windows clipboard
+    bool CopyTextToClipboard(HWND owner, const std::wstring& txt) const {
+        if (txt.empty() || !OpenClipboard(owner)) return false;
+        EmptyClipboard();
+        size_t bytes = (txt.size() + 1) * sizeof(wchar_t);
+        HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE, bytes);
+        if (m) {
+            if (void* ptr = GlobalLock(m)) {
+                std::memcpy(ptr, txt.c_str(), bytes);
+                GlobalUnlock(m);
+                SetClipboardData(CF_UNICODETEXT, m);
+            } else {
+                GlobalFree(m);
+            }
+        }
+        CloseClipboard();
+        return m != nullptr;
+    }
+
+    std::wstring PasteTextFromClipboard(HWND owner) const {
+        std::wstring res;
+        if (!OpenClipboard(owner)) return res;
+        if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+            if (const auto* ptr = static_cast<const wchar_t*>(GlobalLock(h))) {
+                for (const wchar_t* p = ptr; *p && res.size() < 80; ++p) {
+                    if (*p == L'\r' || *p == L'\n') break;
+                    if (*p >= 32 && *p != 127) res.push_back(*p);
+                }
+                GlobalUnlock(h);
+            }
+        }
+        CloseClipboard();
+        return res;
+    }
+
+    // Shared exact dock tooltip rect for rendering & WM_NCHITTEST
+    void GetDockTooltipRect(float W, float H, float& tipX, float& tipY, float& tipW, float& tipH, float& tailOff) const {
+        tipX = tipY = tipW = tailOff = 0.0f;
+        tipH = 26.f * dpr;
+        int n = static_cast<int>(dock.size());
+        if (dockHover < 0 || dockHover >= n) return;
+        float dockX, dockY, dockW, dockH;
+        std::vector<float> centers;
+        ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers);
+        const auto& hi = dock[dockHover];
+        float cx = centers[dockHover];
+        float sz = 48.f * dpr * hi.scale;
+        float lift = (hi.scale - 1.0f) * 18.f * dpr;
+        float iy = dockY + dockH - 15.f * dpr - sz - lift - hi.bounce * dpr;
+        tipW = std::max(64.f * dpr, gfx.MeasureTextWidth(hi.label, gfx.fSmall, 180.f * dpr) + 24.f * dpr);
+        tipX = std::clamp(cx - tipW * 0.5f, 8.f * dpr, W - tipW - 8.f * dpr);
+        tipY = std::max(4.f * dpr, iy - tipH - 12.f * dpr);
+        tailOff = (cx - (tipX + tipW * 0.5f)) / dpr;
+    }
+
+    // ---------- 6. Render Spring-Animated Glass Toast Banner ----------
+    void RenderToast(GlassSurface& s, float ox, float oy, float anim) {
+        if (!s.hwnd || anim <= 0.01f || toastText.empty()) return;
+        auto th = T();
+        float W = static_cast<float>(s.w), H = static_cast<float>(s.h);
+        float a = std::clamp(anim, 0.0f, 1.0f);
+        float pad = 10.f * dpr;
+        float tw = W - pad * 2.f;
+        float thCard = 36.f * dpr;
+        float ySlide = (1.0f - anim) * -14.0f * dpr;
+        float tx = pad, ty = pad + ySlide;
+        const float errTint[3] = { 0.72f, 0.14f, 0.22f };
+
+        gfx.BeginGlassPass(s);
+        gfx.DrawGlassRect(s, tx, ty, tw, thCard, thCard * 0.5f, ox, oy, dpr, P(), a,
+                          toastIsError ? 0.62f : (darkMode ? 0.56f : 0.24f), 16.f, 0, 0, 0,
+                          th.bubbleKit, darkMode ? 0.22f : 0.54f, 0.28f, 5.0f,
+                          0, 0, 0, 1.0f, toastIsError ? errTint : (darkMode ? kDarkGlassTint : nullptr));
+        gfx.EndGlassPass();
+
+        auto* dc = s.d2dCtx;
+        dc->SetTarget(s.d2dTarget);
+        dc->BeginDraw();
+        dc->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), a), nullptr);
+        FillSpecularTop(dc, tx + 1, ty + 1, tw - 2, thCard * 0.5f, thCard * 0.5f, darkMode ? 0.14f : 0.42f);
+        StrokeGlassRim(dc, tx + 0.5f, ty + 0.5f, tw - 1, thCard - 1, thCard * 0.5f, 1.15f, true);
+        D2D1_COLOR_F icCol = toastIsError ? D2D1::ColorF(1.0f, 0.58f, 0.62f, 1.0f)
+                                          : (darkMode ? D2D1::ColorF(0.46f, 0.86f, 1.0f, 1.0f) : D2D1::ColorF(0.06f, 0.44f, 0.94f, 1.0f));
+        DrawTxtCentered(dc, toastGlyph, gfx.fIconSm, tx + 10 * dpr, ty, 24 * dpr, thCard, icCol);
+        DrawTxt(dc, toastText, gfx.fMenuBold, tx + 38 * dpr, ty, tw - 52 * dpr, thCard,
+                toastIsError ? D2D1::ColorF(1, 1, 1, 0.98f) : th.textPrimary);
+        dc->PopLayer();
+        dc->EndDraw();
+        dc->SetTarget(nullptr);
+        s.swap->Present(0, 0);
+        (void)H;
+    }
+
+    // ---------- Export Real Preview Composite PNG/BMP (uses EXACT live geometry & DPI!) ----------
+    bool SavePreviewBmp(const std::wstring& outPath, bool lightTheme = false, float previewDpr = 1.0f) {
+        dpr = previewDpr;
+        UINT W = static_cast<UINT>(S(1280.0f));
+        UINT H = static_cast<UINT>(S(720.0f));
+        gfx.CreateFonts(dpr);
         darkMode = !lightTheme;
         quietMode = false;
         wifiOnline = true;
@@ -1765,6 +2163,7 @@ struct ShellApp {
         gfx.FillFallbackDesktop(0.28f);
         index = BuildSearchIndex();
         query = L"15% of 80";
+        querySelectedAll = false;
         searchFilter = SearchFilter::All;
         UpdateSearchResults();
         stats.cpuPct = 21; stats.ramPct = 44; stats.ramUsedGB = 7.1f; stats.ramTotalGB = 16.0f; stats.batteryPct = 89;
@@ -1772,8 +2171,8 @@ struct ShellApp {
         mediaProgress = 0.42f;
         vol = 0.72f; brightness = 0.84f;
         activeTitle = L"BLAST UI";
-        menuHoverAnim[2] = 0.85f; // Highlight "Panel" pill
-        panelTileHover[0] = 0.6f; // Subtle hover glow on Wi-Fi tile
+        menuHoverAnim[2] = 0.85f;
+        panelTileHover[0] = 0.6f;
 
         D3D11_TEXTURE2D_DESC td{};
         td.Width = W; td.Height = H; td.MipLevels = 1; td.ArraySize = 1;
@@ -1794,7 +2193,6 @@ struct ShellApp {
         tmp.d2dCtx->CreateBitmapFromDxgiSurface(xs, &bp, &tmp.d2dTarget);
         xs->Release();
         LoadPinnedIcons(tmp.d2dCtx);
-        // Simulate 1 live running window entry after divider with real Calculator icon
         DockItem simLive;
         simLive.label = L"Calculator";
         simLive.target = L"#hwnd";
@@ -1811,51 +2209,62 @@ struct ShellApp {
         dock[2].isActive = true; dock[2].isFocused = true;
         dock.push_back(simLive);
 
-        // Start from fallback desktop wallpaper
+        // Exact live card dimensions derived from shared constants (ZERO preview-only overrides!)
+        float wX  = 22.0f * dpr;
+        float w0Y = 50.0f * dpr, w0W = kWidgetClockW * dpr,   w0H = kWidgetClockH * dpr;
+        float w1Y = w0Y + w0H + kWidgetGapLogical * dpr, w1W = kWidgetStatusW * dpr,  w1H = kWidgetStatusH * dpr;
+        float w2Y = w1Y + w1H + kWidgetGapLogical * dpr, w2W = kWidgetCalW * dpr,     w2H = kWidgetCalH * dpr;
+        float w3Y = w2Y + w2H + kWidgetGapLogical * dpr, w3W = kWidgetWeatherW * dpr, w3H = kWidgetWeatherH * dpr;
+
+        float mpx = 10.0f * dpr, mpy = 4.0f * dpr, mpw = static_cast<float>(W) - 20.0f * dpr, mph = (kMenuBarHLogical - 8.0f) * dpr;
+
+        float panWinW = kPanelWinW * dpr, panWinH = kPanelWinH * dpr;
+        auto pg = ComputePanelGeom(panWinW);
+        float qpw = panWinW - pg.pad * 2.0f, qph = panWinH - pg.pad * 2.0f - 12.0f * dpr;
+        float qpx = static_cast<float>(W) - qpw - 22.0f * dpr, qpy = 50.0f * dpr;
+
+        auto sg = ComputeSearchGeom();
+        float srWinW = kSearchWinW * dpr, srWinH = kSearchWinH * dpr;
+        float srw = srWinW - sg.pad * 2.0f, srh = srWinH - sg.pad * 2.0f - 12.0f * dpr;
+        // Center horizontally between the left widget column and right Quick Panel
+        float midLeft = wX + w0W, midRight = qpx;
+        float srx = midLeft + (midRight - midLeft - srw) * 0.5f;
+        float sry = 148.0f * dpr;
+
+        float dw = dock.size() * 48.0f * dpr + (dock.size() - 1) * 10.0f * dpr + 16.0f * dpr + kDockPadXLogical * 2.0f * dpr;
+        float dh = kDockPillHLogical * dpr, dx = (static_cast<float>(W) - dw) * 0.5f, dy = static_cast<float>(H) - dh - 12.0f * dpr;
+
         gfx.ctx->CopySubresourceRegion(canvas, 0, 0, 0, 0, gfx.texDesktop, 0, nullptr);
 
         auto th = T();
         gfx.BindGlassPipeline(tmp);
 
-        // 1. Top Menu Bar (deep smoked glass in Dark Mode for razor-sharp contrast!)
-        float mpx = 12, mpy = 6, mpw = W - 24.f, mph = 30;
-        gfx.DrawGlassRect(tmp, mpx, mpy, mpw, mph, 15.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.42f : 0.20f, 12.f, 0, 0, 0,
+        gfx.DrawGlassRect(tmp, mpx, mpy, mpw, mph, 14.f, 0, 0, dpr, P(), 0.99f, darkMode ? 0.42f : 0.28f, 12.f, 0, 0, 0,
                           th.menuKit, th.menuStrength, 0.26f, 4.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
 
-        // 2. Four Individual Desktop Widgets (left column — spacious Tahoe proportions!)
-        gfx.DrawGlassRect(tmp, 26,  52, 242, 114, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
+        gfx.DrawGlassRect(tmp, wX, w0Y, w0W, w0H, 24.f, 0, 0, dpr, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
                           th.panelKit, th.panelStrength, 0.30f, 6.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
-        gfx.DrawGlassRect(tmp, 26, 178, 242, 116, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
+        gfx.DrawGlassRect(tmp, wX, w1Y, w1W, w1H, 24.f, 0, 0, dpr, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
                           th.panelKit, th.panelStrength, 0.30f, 6.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
-        gfx.DrawGlassRect(tmp, 26, 306, 242, 168, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
+        gfx.DrawGlassRect(tmp, wX, w2Y, w2W, w2H, 24.f, 0, 0, dpr, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
                           th.panelKit, th.panelStrength, 0.30f, 6.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
-        gfx.DrawGlassRect(tmp, 26, 486, 242,  96, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
+        gfx.DrawGlassRect(tmp, wX, w3Y, w3W, w3H, 24.f, 0, 0, dpr, P(), 0.99f, darkMode ? 0.44f : 0.18f, 14.f, 0, 0, 0,
                           th.panelKit, th.panelStrength, 0.30f, 6.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
 
-        // 3. Quick Panel & Quick Search dark-mode contrast tuning also matches live window
-        float qpw = 316.f, qph = 480.f, qpx = W - qpw - 26.f, qpy = 52.f;
-        auto pg = ComputePanelGeom(qpw + 24.f);
         RenderQuickPanelGlass(tmp, qpx, qpy, qpw, qph, 0, 0, 1.0f, pg);
 
-        // 4. Quick Search (center)
-        float srw = 540.f, srh = 316.f, srx = (W - srw) * 0.5f - 28.f, sry = 178.f;
-        auto sg = ComputeSearchGeom();
-        gfx.DrawGlassRect(tmp, srx, sry, srw, srh, 26.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.58f : 0.18f, 22.f, 0, 0, 0,
+        gfx.DrawGlassRect(tmp, srx, sry, srw, srh, 26.f, 0, 0, dpr, P(), 0.99f, darkMode ? 0.58f : 0.18f, 22.f, 0, 0, 0,
                           th.panelKit, th.panelStrength, 0.36f, 9.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
 
-        // 5. Floating Glass Dock + Speech Bubble Tooltip (matches ComputeDockLayout padX = 22)
-        float dw = dock.size() * 48.f + (dock.size() - 1) * 10.f + 16.f + 44.f;
-        float dh = 68.f, dx = (W - dw) * 0.5f, dy = H - dh - 14.f;
-        gfx.DrawGlassRect(tmp, dx, dy, dw, dh, 24.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.34f : 0.14f, 10.f, 0, 0, 0,
+        gfx.DrawGlassRect(tmp, dx, dy, dw, dh, 24.f, 0, 0, dpr, P(), 0.99f, darkMode ? 0.34f : 0.14f, 10.f, 0, 0, 0,
                           th.dockKit, darkMode ? 0.22f : 0.54f, 0.30f, 7.0f, 0, 0, 0, 1.0f, darkMode ? kDarkGlassTint : nullptr);
-        float tipW = 86.f, tipH = 26.f;
-        float termCx = dx + 22.f + 2 * 58.f + 24.f;
-        float tipX = termCx - tipW * 0.5f, tipY = dy - tipH - 30.f;
-        gfx.DrawGlassRect(tmp, tipX, tipY, tipW, tipH, 12.f, 0, 0, 1.f, P(), 0.99f, darkMode ? 0.52f : 0.22f, 10.f, 0, 0, 0,
+        float tipW = 86.f * dpr, tipH = 26.f * dpr;
+        float termCx = dx + kDockPadXLogical * dpr + 2.0f * 58.f * dpr + 24.f * dpr;
+        float tipX = termCx - tipW * 0.5f, tipY = dy - tipH - 30.f * dpr;
+        gfx.DrawGlassRect(tmp, tipX, tipY, tipW, tipH, 12.f, 0, 0, dpr, P(), 0.99f, darkMode ? 0.52f : 0.22f, 10.f, 0, 0, 0,
                           th.bubbleKit, darkMode ? 0.20f : 0.72f, 0.24f, 3.0f, 3.0f, 0.f, 6.0f, 1.0f, darkMode ? kDarkGlassTint : nullptr);
         gfx.EndGlassPass();
 
-        // Draw Direct2D crisp typography & icons on top
         auto* dc = tmp.d2dCtx;
         dc->SetTarget(tmp.d2dTarget);
         dc->BeginDraw();
@@ -1863,46 +2272,45 @@ struct ShellApp {
         RenderMenuBarContent(tmp, dc, mpx, mpy, mpw, mph, static_cast<float>(W));
 
         SYSTEMTIME st{}; GetLocalTime(&st);
-        DrawClockWidgetContent(dc,    26,  52, 242, 114, st);
-        DrawStatusWidgetContent(dc,   26, 178, 242, 116);
-        DrawCalendarWidgetContent(dc, 26, 306, 242, 168, st);
-        DrawWeatherWidgetContent(dc,  26, 486, 242,  96, L"24\u00B0C", L"Clear sky", L"48% \u00B7 12 km/h", L"\uE706", true);
+        // Use a deterministic 6-row month (Aug 2026) only? No, keep real local date — --self-test asserts 6-row math!
+        DrawClockWidgetContent(dc,    wX, w0Y, w0W, w0H, st);
+        DrawStatusWidgetContent(dc,   wX, w1Y, w1W, w1H);
+        DrawCalendarWidgetContent(dc, wX, w2Y, w2W, w2H, st);
+        DrawWeatherWidgetContent(dc,  wX, w3Y, w3W, w3H, L"24\u00B0C", L"Clear sky", L"48% \u00B7 12 km/h", L"\uE706", true);
 
         RenderQuickPanelContent(dc, qpx, qpy, qpw, qph, pg);
         RenderSearchContent(dc, srx, sry, srw, srh, true, sg);
 
-        // Dock contents
-        FillSpecularTop(dc, dx + 1, dy + 1, dw - 2, dh * 0.48f, 24.f, darkMode ? 0.12f : 0.44f);
-        StrokeGlassRim(dc, dx + 0.5f, dy + 0.5f, dw - 1, dh - 1, 24.f, 1.35f, true);
+        FillSpecularTop(dc, dx + 1, dy + 1, dw - 2, dh * 0.48f, 24.f * dpr, darkMode ? 0.12f : 0.44f);
+        StrokeGlassRim(dc, dx + 0.5f, dy + 0.5f, dw - 1, dh - 1, 24.f * dpr, 1.35f, true);
         int pinN = static_cast<int>(pinnedDock.size());
-        float cur = dx + 22.f;
+        float cur = dx + kDockPadXLogical * dpr;
         for (int i = 0; i < static_cast<int>(dock.size()); ++i) {
             if (i == pinN) {
-                FillRound(dc, cur + 3.f, dy + 14.f, 1.5f, dh - 28.f, 1.f, th.divider);
-                cur += 16.f;
+                FillRound(dc, cur + 3.f * dpr, dy + 14.f * dpr, 1.5f * dpr, dh - 28.f * dpr, 1.f * dpr, th.divider);
+                cur += 16.f * dpr;
             }
             float sc = (i == 2) ? 1.24f : (i == 1 || i == 3 ? 1.10f : 1.0f);
-            float sz = 48.f * sc;
-            float lift = (sc - 1.0f) * 18.f;
-            float cx = cur + 24.f;
-            DrawDockIconOrBadge(dc, dock[i], cx - sz * 0.5f, dy + dh - 15.f - sz - lift, sz);
+            float sz = 48.f * dpr * sc;
+            float lift = (sc - 1.0f) * 18.f * dpr;
+            float cx = cur + 24.f * dpr;
+            DrawDockIconOrBadge(dc, dock[i], cx - sz * 0.5f, dy + dh - 15.f * dpr - sz - lift, sz);
             if (dock[i].isActive || dock[i].isFocused) {
-                float dotW = dock[i].isFocused ? 14.f : 5.f;
+                float dotW = (dock[i].isFocused ? 14.f : 5.f) * dpr;
                 D2D1_COLOR_F dcCol = dock[i].isFocused
                     ? D2D1::ColorF(0.36f, 0.80f, 1.0f, 1.0f)
                     : (darkMode ? D2D1::ColorF(1, 1, 1, 0.80f) : D2D1::ColorF(0.06f, 0.22f, 0.48f, 0.72f));
-                FillRound(dc, cx - dotW * 0.5f, dy + dh - 8.f, dotW, 4.2f, 2.1f, dcCol);
+                FillRound(dc, cx - dotW * 0.5f, dy + dh - 8.f * dpr, dotW, 4.2f * dpr, 2.1f * dpr, dcCol);
             }
-            cur += 58.f;
+            cur += 58.f * dpr;
         }
-        StrokeGlassRim(dc, tipX + 0.5f, tipY + 0.5f, tipW - 1, tipH - 1, 12.f, 1.0f, false);
+        StrokeGlassRim(dc, tipX + 0.5f, tipY + 0.5f, tipW - 1, tipH - 1, 12.f * dpr, 1.0f, false);
         DrawTxtCentered(dc, L"Terminal", gfx.fSmall, tipX, tipY, tipW, tipH, th.textPrimary);
 
         dc->EndDraw();
         dc->SetTarget(nullptr);
         SafeRel(simLive.bmp);
 
-        // Readback -> save uncompressed 32-bit top-down BMP
         td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         ID3D11Texture2D* stage = nullptr;
         bool ok = false;
@@ -1941,22 +2349,74 @@ struct ShellApp {
             }
             SafeRel(stage);
         }
-        auto sbit = solidBrushCache.find(tmp.d2dCtx);
-        if (sbit != solidBrushCache.end()) { SafeRel(sbit->second); solidBrushCache.erase(sbit); }
+        auto dcit = dcCaches.find(tmp.d2dCtx);
+        if (dcit != dcCaches.end()) { dcit->second.Release(); dcCaches.erase(dcit); }
         SafeRel(tmp.d2dTarget); SafeRel(tmp.d2dCtx); SafeRel(tmp.rtv); SafeRel(canvas);
         return ok;
     }
 
+    void HandleDisplayOrDpiChange(float newDpr) {
+        mon = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+        MONITORINFO mi{ sizeof(mi) };
+        if (GetMonitorInfoW(mon, &mi)) {
+            monX = mi.rcMonitor.left; monY = mi.rcMonitor.top;
+            monW = mi.rcMonitor.right - mi.rcMonitor.left;
+            monH = mi.rcMonitor.bottom - mi.rcMonitor.top;
+        }
+        dpr = std::clamp(newDpr, 0.75f, 3.0f);
+        gfx.CreateFonts(dpr);
+
+        if (sMenu.hwnd) {
+            int mh = S(kMenuBarHLogical);
+            SetWindowPos(sMenu.hwnd, nullptr, monX, monY, monW, mh, SWP_NOZORDER | SWP_NOACTIVATE);
+            gfx.ResizeSurface(sMenu, static_cast<UINT>(monW), static_cast<UINT>(mh));
+        }
+        lastDockCount = -1;
+        SyncDockWindowSize();
+
+        // Rescale widgets and clamp positions inside new monitor bounds
+        auto widgets = AllWidgets();
+        for (int i = 0; i < 4; ++i) {
+            float iw = 0, ih = 0;
+            GetWidgetInnerLogicalSize(i, iw, ih);
+            widgets[i]->w = S(iw + kWidgetPadLogical * 2.0f);
+            widgets[i]->h = S(ih + kWidgetPadLogical * 2.0f);
+            int cx = std::clamp<int>(static_cast<int>(widgets[i]->x), monX + 2, std::max<int>(monX + 2, monX + monW - widgets[i]->w - 2));
+            int cy = std::clamp<int>(static_cast<int>(widgets[i]->y), monY + S(36), std::max<int>(monY + S(36), monY + monH - widgets[i]->h - 2));
+            widgets[i]->x = static_cast<float>(cx);
+            widgets[i]->y = static_cast<float>(cy);
+            widgets[i]->animX.Snap(widgets[i]->x);
+            widgets[i]->animY.Snap(widgets[i]->y);
+            if (widgets[i]->surf.hwnd) {
+                SetWindowPos(widgets[i]->surf.hwnd, nullptr, cx, cy, widgets[i]->w, widgets[i]->h, SWP_NOZORDER | SWP_NOACTIVATE);
+                gfx.ResizeSurface(widgets[i]->surf, static_cast<UINT>(widgets[i]->w), static_cast<UINT>(widgets[i]->h));
+            }
+        }
+        if (sPanel.hwnd) {
+            int panW = S(kPanelWinW), panH = S(kPanelWinH);
+            SetWindowPos(sPanel.hwnd, nullptr, monX + monW - panW - S(12), monY + S(44), panW, panH, SWP_NOZORDER | SWP_NOACTIVATE);
+            gfx.ResizeSurface(sPanel, static_cast<UINT>(panW), static_cast<UINT>(panH));
+        }
+        if (sSearch.hwnd) {
+            int srW = S(kSearchWinW), srH = S(kSearchWinH);
+            SetWindowPos(sSearch.hwnd, nullptr, monX + (monW - srW) / 2, monY + monH / 5, srW, srH, SWP_NOZORDER | SWP_NOACTIVATE);
+            gfx.ResizeSurface(sSearch, static_cast<UINT>(srW), static_cast<UINT>(srH));
+        }
+        MarkDirty();
+    }
+
     void Cleanup() {
+        if (isLiveShell) SaveCurrentSettings();
+        RemoveTrayIcon();
         if (hideTaskbar) SetTaskbarVisible(true);
-        for (auto& kv : solidBrushCache) SafeRel(kv.second);
-        solidBrushCache.clear();
+        for (auto& kv : dcCaches) kv.second.Release();
+        dcCaches.clear();
         for (auto& it : pinnedDock) SafeRel(it.bmp);
         for (auto& kv : liveIconCache) SafeRel(kv.second);
         liveIconCache.clear();
         for (auto& kv : searchIconCache) SafeRel(kv.second);
         searchIconCache.clear();
-        sSearch.ReleaseAll(); sPanel.ReleaseAll();
+        sToast.ReleaseAll(); sSearch.ReleaseAll(); sPanel.ReleaseAll();
         wWeather.surf.ReleaseAll(); wCal.surf.ReleaseAll(); wStatus.surf.ReleaseAll(); wClock.surf.ReleaseAll();
         sDock.ReleaseAll(); sMenu.ReleaseAll();
         bright.Release();
@@ -1969,8 +2429,33 @@ struct ShellApp {
 ShellApp g;
 
 // ---------- Window Procedures ----------
+LRESULT CALLBACK ToastProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_NCHITTEST) return HTTRANSPARENT;
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
 LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (g.wmTaskbarCreated && msg == g.wmTaskbarCreated) {
+        g.AddTrayIcon(hwnd);
+        return 0;
+    }
     switch (msg) {
+    case WM_TRAYICON:
+        if (LOWORD(lp) == WM_LBUTTONUP) g.TogglePanel();
+        else if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) g.ShowTrayMenu(hwnd);
+        return 0;
+    case WM_DISPLAYCHANGE: {
+        HDC sdc = GetDC(nullptr);
+        float newDpr = GetDeviceCaps(sdc, LOGPIXELSX) / 96.0f;
+        ReleaseDC(nullptr, sdc);
+        g.HandleDisplayOrDpiChange(newDpr);
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        float newDpr = static_cast<float>(HIWORD(wp)) / 96.0f;
+        g.HandleDisplayOrDpiChange(newDpr);
+        return 0;
+    }
     case WM_MOUSEMOVE: {
         float x = static_cast<float>(GET_X_LPARAM(lp));
         if (!g.menuMouseIn) {
@@ -1980,17 +2465,20 @@ LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         ShellApp::MenuSlot slots[8]{};
         g.GetMenuSlots(static_cast<float>(g.sMenu.w), slots);
+        int prev = g.menuHoverIdx;
         g.menuHoverIdx = -1;
         for (int i = 0; i < 8; ++i) {
             if (x >= slots[i].x && x <= slots[i].x + slots[i].w) { g.menuHoverIdx = i; break; }
         }
+        if (g.menuHoverIdx != prev) g.MarkDirty();
         return 0;
     }
-    case WM_MOUSELEAVE: g.menuMouseIn = false; g.menuHoverIdx = -1; return 0;
+    case WM_MOUSELEAVE: g.menuMouseIn = false; g.menuHoverIdx = -1; g.MarkDirty(); return 0;
     case WM_MOUSEWHEEL: {
         int delta = GET_WHEEL_DELTA_WPARAM(wp);
         g.vol = std::clamp(g.vol + (delta > 0 ? 0.04f : -0.04f), 0.f, 1.f);
         g.audio.SetVolume(g.vol);
+        g.MarkDirty();
         return 0;
     }
     case WM_LBUTTONUP: {
@@ -2004,35 +2492,50 @@ LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         else if (x >= slots[3].x && x <= slots[3].x + slots[3].w) g.ShowWidgetsDropdown(hwnd, ptAt(slots[3].x));
         else if (x >= slots[4].x && x <= slots[4].x + slots[4].w) g.ShowHelpDropdown(hwnd, ptAt(slots[4].x));
         else if (x >= slots[5].x && x <= slots[5].x + slots[5].w) g.ToggleSearch();
-        else if (x >= slots[6].x && x <= slots[6].x + slots[6].w) { g.audio.ToggleMute(); g.muted = g.audio.IsMuted(); }
+        else if (x >= slots[6].x && x <= slots[6].x + slots[6].w) { g.audio.ToggleMute(); g.muted = g.audio.IsMuted(); g.MarkDirty(); }
         else if (x >= slots[7].x) g.TogglePanel();
-        else if (g.quietMode && x >= slots[5].x - 26.f * g.dpr && x < slots[5].x) { g.quietMode = false; }
+        else if (g.quietMode && x >= slots[5].x - 26.f * g.dpr && x < slots[5].x) { g.ToggleQuietMode(); }
         return 0;
     }
     case WM_RBUTTONUP: { POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }; ClientToScreen(hwnd, &pt); g.ShowContextMenu(hwnd, pt); return 0; }
     case WM_COMMAND:
         switch (LOWORD(wp)) {
-        case CMD_SEARCH:        g.ToggleSearch(); break;
-        case CMD_PANEL:         g.TogglePanel(); break;
-        case CMD_WIDGETS:       g.ToggleWidgets(); break;
-        case CMD_W_CLOCK:       g.wClock.visible = !g.wClock.visible; g.ApplyWidgetVisibility(); break;
-        case CMD_W_STATUS:      g.wStatus.visible = !g.wStatus.visible; g.ApplyWidgetVisibility(); break;
-        case CMD_W_CAL:         g.wCal.visible = !g.wCal.visible; g.ApplyWidgetVisibility(); break;
-        case CMD_W_WEATHER:     g.wWeather.visible = !g.wWeather.visible; g.ApplyWidgetVisibility(); if (g.wWeather.visible) g.weather.TriggerRefresh(); break;
-        case CMD_RESET_WIDGETS: g.InitWidgetLayout(true); break;
-        case CMD_TASKBAR:       g.ToggleTaskbar(); break;
-        case CMD_DARK:          g.darkMode = !g.darkMode; SetSystemDarkMode(g.darkMode); break;
-        case CMD_QUIET:         g.quietMode = !g.quietMode; break;
-        case CMD_PRESET_0: case CMD_PRESET_1: case CMD_PRESET_2: case CMD_PRESET_3: g.presetIdx = LOWORD(wp) - CMD_PRESET_0; break;
-        case CMD_SETTINGS:      g.LaunchTarget(L"ms-settings:"); break;
-        case CMD_TASKMGR:       g.LaunchTarget(L"taskmgr.exe"); break;
-        case CMD_SNIP:          g.LaunchTarget(L"ms-screenclip:"); break;
-        case CMD_WIFI:          g.LaunchTarget(L"ms-settings:network-wifi"); break;
-        case CMD_LOCK:          g.LaunchTarget(L"#lock"); break;
-        case CMD_RELOAD:        g.gfx.LoadShaders(true); break;
-        case CMD_SHORTCUTS:     g.ShowShortcuts(); break;
-        case CMD_ABOUT:         g.ShowAbout(); break;
-        case CMD_QUIT:          PostQuitMessage(0); break;
+        case CMD_SEARCH:          g.ToggleSearch(); break;
+        case CMD_PANEL:           g.TogglePanel(); break;
+        case CMD_WIDGETS:         g.ToggleWidgets(); break;
+        case CMD_W_CLOCK:         g.wClock.visible = !g.wClock.visible; g.ApplyWidgetVisibility(); g.SaveCurrentSettings(); break;
+        case CMD_W_STATUS:        g.wStatus.visible = !g.wStatus.visible; g.ApplyWidgetVisibility(); g.SaveCurrentSettings(); break;
+        case CMD_W_CAL:           g.wCal.visible = !g.wCal.visible; g.ApplyWidgetVisibility(); g.SaveCurrentSettings(); break;
+        case CMD_W_WEATHER:       g.wWeather.visible = !g.wWeather.visible; g.ApplyWidgetVisibility(); g.SaveCurrentSettings(); if (g.wWeather.visible) { g.weather.TriggerRefresh(); g.ShowToast(L"Refreshing weather...", L"\uE753"); } break;
+        case CMD_WEATHER_REFRESH: g.weather.TriggerRefresh(); g.ShowToast(L"Refreshing weather...", L"\uE753"); break;
+        case CMD_RESET_WIDGETS:   g.InitWidgetLayout(true); g.SaveCurrentSettings(); g.ShowToast(L"Widget layout reset", L"\uE72C"); break;
+        case CMD_TASKBAR:         g.ToggleTaskbar(); break;
+        case CMD_SHOW_TASKBAR:    g.hideTaskbar = false; SetTaskbarVisible(true); g.ShowToast(L"Taskbar Shown", L"\uE740"); g.MarkDirty(); break;
+        case CMD_DARK:            g.ToggleDarkMode(); break;
+        case CMD_QUIET:           g.ToggleQuietMode(); break;
+        case CMD_PRESET_0: case CMD_PRESET_1: case CMD_PRESET_2: case CMD_PRESET_3: g.SetPreset(LOWORD(wp) - CMD_PRESET_0); break;
+        case CMD_SETTINGS:        g.LaunchTarget(L"ms-settings:"); break;
+        case CMD_TASKMGR:         g.LaunchTarget(L"taskmgr.exe"); break;
+        case CMD_SNIP:            g.LaunchTarget(L"ms-screenclip:"); break;
+        case CMD_WIFI:            g.LaunchTarget(L"ms-settings:network-wifi"); break;
+        case CMD_LOCK:            g.LaunchTarget(L"#lock"); break;
+        case CMD_RELOAD:          g.ReloadShaderWithToast(); break;
+        case CMD_SHORTCUTS:       g.ShowShortcuts(); break;
+        case CMD_ABOUT:           g.ShowAbout(); break;
+        case CMD_QUIT:            PostQuitMessage(0); break;
+        case CMD_DOCK_OPEN:       if (!g.dockCtxTarget.empty() && g.dockCtxTarget[0] != L'#') g.LaunchTarget(g.dockCtxTarget); break;
+        case CMD_DOCK_FOCUS:
+            if (g.dockCtxHwnd && IsWindow(g.dockCtxHwnd)) {
+                if (IsIconic(g.dockCtxHwnd)) ShowWindow(g.dockCtxHwnd, SW_RESTORE);
+                SetForegroundWindow(g.dockCtxHwnd);
+            }
+            break;
+        case CMD_DOCK_MINIMIZE:
+            if (g.dockCtxHwnd && IsWindow(g.dockCtxHwnd)) ShowWindow(g.dockCtxHwnd, SW_MINIMIZE);
+            break;
+        case CMD_DOCK_CLOSE:
+            if (g.dockCtxHwnd && IsWindow(g.dockCtxHwnd)) PostMessageW(g.dockCtxHwnd, WM_CLOSE, 0, 0);
+            break;
         }
         return 0;
     case WM_HOTKEY:
@@ -2040,6 +2543,7 @@ LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         else if (wp == HOTKEY_TBAR) g.ToggleTaskbar();
         else if (wp == HOTKEY_QUIT) PostQuitMessage(0);
         return 0;
+    case WM_CLOSE: PostQuitMessage(0); return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -2047,6 +2551,33 @@ LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 LRESULT CALLBACK DockProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case WM_CLOSE: PostQuitMessage(0); return 0;
+    case WM_NCHITTEST: {
+        POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        ScreenToClient(hwnd, &pt);
+        float px = static_cast<float>(pt.x), py = static_cast<float>(pt.y);
+        float W = static_cast<float>(g.sDock.w), H = static_cast<float>(g.sDock.h);
+        float dockX, dockY, dockW, dockH;
+        std::vector<float> centers;
+        g.ComputeDockLayout(W, H, dockX, dockY, dockW, dockH, centers);
+        if (PointInRoundRect(px, py, dockX, dockY, dockW, dockH, 24.f * g.dpr)) return HTCLIENT;
+        // Also keep lifted magnified icons clickable
+        float baseIcon = 48.f * g.dpr;
+        for (int i = 0; i < static_cast<int>(g.dock.size()); ++i) {
+            const auto& it = g.dock[i];
+            float sz = baseIcon * it.scale;
+            float lift = (it.scale - 1.0f) * 18.f * g.dpr;
+            float ix = centers[i] - sz * 0.5f;
+            float iy = dockY + dockH - 15.f * g.dpr - sz - lift - it.bounce * g.dpr;
+            if (px >= ix && px <= ix + sz && py >= iy && py <= iy + sz) return HTCLIENT;
+        }
+        if (g.dockHover >= 0) {
+            float tipX, tipY, tipW, tipH, tailOff;
+            g.GetDockTooltipRect(W, H, tipX, tipY, tipW, tipH, tailOff);
+            if (PointInRoundRect(px, py, tipX, tipY, tipW, tipH, 12.f * g.dpr)) return HTCLIENT;
+        }
+        return HTTRANSPARENT;
+    }
     case WM_MOUSEMOVE: {
         g.dockMouse = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         if (!g.dockMouseIn) {
@@ -2054,13 +2585,15 @@ LRESULT CALLBACK DockProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
             TrackMouseEvent(&tme);
         }
+        g.MarkDirty();
         return 0;
     }
-    case WM_MOUSELEAVE: g.dockMouseIn = false; g.dockHover = -1; return 0;
+    case WM_MOUSELEAVE: g.dockMouseIn = false; g.dockHover = -1; g.MarkDirty(); return 0;
     case WM_LBUTTONUP:
         if (g.dockHover >= 0 && g.dockHover < static_cast<int>(g.dock.size())) {
             auto& item = g.dock[g.dockHover];
             item.bounceV = 230.f;
+            g.MarkDirty();
             if (item.isRunningEntry && item.runningHwnd) {
                 g.ActivateWindow(item.runningHwnd);
             } else if (item.runningHwnd && !item.isFocused && item.target[0] != L'#') {
@@ -2070,7 +2603,21 @@ LRESULT CALLBACK DockProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
         }
         return 0;
-    case WM_RBUTTONUP: { POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }; ClientToScreen(hwnd, &pt); g.ShowContextMenu(g.sMenu.hwnd, pt); return 0; }
+    case WM_RBUTTONUP: {
+        POINT cl{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        float dockX, dockY, dockW, dockH;
+        std::vector<float> centers;
+        g.ComputeDockLayout(static_cast<float>(g.sDock.w), static_cast<float>(g.sDock.h), dockX, dockY, dockW, dockH, centers);
+        int hit = -1;
+        float halfSlot = (48.f + 10.f) * 0.5f * g.dpr;
+        for (int i = 0; i < static_cast<int>(centers.size()); ++i) {
+            if (std::fabs(static_cast<float>(cl.x) - centers[i]) < halfSlot) { hit = i; break; }
+        }
+        POINT scr = cl;
+        ClientToScreen(hwnd, &scr);
+        g.ShowDockIconMenu(g.sMenu.hwnd, scr, hit);
+        return 0;
+    }
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -2079,16 +2626,29 @@ LRESULT CALLBACK WidgetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     WidgetWin* ww = g.WidgetByHwnd(hwnd);
     if (!ww) return DefWindowProcW(hwnd, msg, wp, lp);
     switch (msg) {
+    case WM_NCHITTEST: {
+        POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        ScreenToClient(hwnd, &pt);
+        float pad = kWidgetPadLogical * g.dpr;
+        float cw = static_cast<float>(ww->surf.w) - pad * 2.f;
+        float ch = static_cast<float>(ww->surf.h) - pad * 2.f;
+        if (PointInRoundRect(static_cast<float>(pt.x), static_cast<float>(pt.y), pad, pad, cw, ch, 24.f * g.dpr)) {
+            return HTCLIENT;
+        }
+        return HTTRANSPARENT;
+    }
     case WM_LBUTTONDOWN:
         ww->dragging = true;
         ww->dragOff = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         SetCapture(hwnd);
+        g.MarkDirty();
         return 0;
     case WM_MOUSEMOVE:
         if (!ww->mouseIn) {
             ww->mouseIn = true;
             TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
             TrackMouseEvent(&tme);
+            g.MarkDirty();
         }
         if (ww->dragging) {
             POINT pt{}; GetCursorPos(&pt);
@@ -2098,26 +2658,32 @@ LRESULT CALLBACK WidgetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ww->animY.Snap(ww->y);
             SetWindowPos(hwnd, nullptr, static_cast<int>(ww->x), static_cast<int>(ww->y), 0, 0,
                          SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            g.MarkDirty();
         }
         return 0;
-    case WM_MOUSELEAVE: ww->mouseIn = false; return 0;
+    case WM_MOUSELEAVE: ww->mouseIn = false; g.MarkDirty(); return 0;
     case WM_LBUTTONUP:
         if (ww->dragging) {
             ww->dragging = false;
             ReleaseCapture();
-            // Magnetic snap to screen edges & neighboring widgets!
+            // Magnetic snap visible glass card edges & 12px visible gap to screen edges & sibling widgets
+            int pad = g.S(kWidgetPadLogical);
             RECT bounds{ g.monX, g.monY, g.monX + g.monW, g.monY + g.monH };
             std::vector<WidgetRect> others;
             for (auto* o : g.AllWidgets()) {
                 if (o == ww || !o->visible) continue;
-                others.push_back({ static_cast<int>(o->x), static_cast<int>(o->y), o->w, o->h });
+                others.push_back({ static_cast<int>(o->x) + pad, static_cast<int>(o->y) + pad, o->w - pad * 2, o->h - pad * 2 });
             }
-            POINT snapped = SnapWidgetPos(static_cast<int>(ww->x), static_cast<int>(ww->y), ww->w, ww->h,
+            POINT snapped = SnapWidgetPos(static_cast<int>(ww->x) + pad, static_cast<int>(ww->y) + pad,
+                                          ww->w - pad * 2, ww->h - pad * 2,
                                           bounds, g.S(46), g.S(92), others, g.S(18));
-            ww->x = static_cast<float>(snapped.x);
-            ww->y = static_cast<float>(snapped.y);
+            ww->x = static_cast<float>(snapped.x - pad);
+            ww->y = static_cast<float>(snapped.y - pad);
+            g.SaveCurrentSettings();
+            g.MarkDirty();
             if (ww == &g.wWeather && std::abs(GET_X_LPARAM(lp) - ww->dragOff.x) < 4 && std::abs(GET_Y_LPARAM(lp) - ww->dragOff.y) < 4) {
                 g.weather.TriggerRefresh();
+                g.ShowToast(L"Refreshing weather...", L"\uE753");
             }
         }
         return 0;
@@ -2148,6 +2714,19 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return -1;
     };
     switch (msg) {
+    case WM_NCHITTEST: {
+        if (!g.showPanel || g.panelAnim.val < 0.05f) return HTTRANSPARENT;
+        POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        ScreenToClient(hwnd, &pt);
+        float ySlide = (1.0f - g.panelAnim.val) * -18.0f * g.dpr;
+        float qx = pg.pad, qy = pg.pad + ySlide;
+        float qw = static_cast<float>(g.sPanel.w) - pg.pad * 2.f;
+        float qh = static_cast<float>(g.sPanel.h) - pg.pad * 2.f - 12.f * g.dpr;
+        if (PointInRoundRect(static_cast<float>(pt.x), static_cast<float>(pt.y), qx, qy, qw, qh, 26.f * g.dpr)) {
+            return HTCLIENT;
+        }
+        return HTTRANSPARENT;
+    }
     case WM_MOUSEMOVE: {
         if (!g.showPanel) return 0;
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
@@ -2156,8 +2735,9 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
             TrackMouseEvent(&tme);
         }
-        if (g.draggingVol) { handleVol(static_cast<int>(x)); return 0; }
-        if (g.draggingBright) { handleBright(static_cast<int>(x)); return 0; }
+        if (g.draggingVol) { handleVol(static_cast<int>(x)); g.MarkDirty(); return 0; }
+        if (g.draggingBright) { handleBright(static_cast<int>(x)); g.MarkDirty(); return 0; }
+        int pt = g.panelHoverTile, pm = g.panelHoverMedia, pa = g.panelHoverAction;
         g.panelHoverTile = -1;
         g.panelHoverMedia = -1;
         g.panelHoverAction = -1;
@@ -2174,17 +2754,18 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
         }
         g.panelHoverAction = hitActionPill(x, y);
+        if (pt != g.panelHoverTile || pm != g.panelHoverMedia || pa != g.panelHoverAction) g.MarkDirty();
         return 0;
     }
-    case WM_MOUSELEAVE: g.panelMouseIn = false; g.panelHoverTile = g.panelHoverMedia = g.panelHoverAction = -1; return 0;
+    case WM_MOUSELEAVE: g.panelMouseIn = false; g.panelHoverTile = g.panelHoverMedia = g.panelHoverAction = -1; g.MarkDirty(); return 0;
     case WM_LBUTTONDOWN: {
         if (!g.showPanel) return 0;
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
         if (x >= pg.innerX && x <= pg.innerX + pg.innerW) {
             if (y >= pg.brightY + 22 * g.dpr && y <= pg.brightY + pg.sliderH) {
-                g.draggingBright = true; SetCapture(hwnd); handleBright(static_cast<int>(x));
+                g.draggingBright = true; SetCapture(hwnd); handleBright(static_cast<int>(x)); g.MarkDirty();
             } else if (y >= pg.volY + 22 * g.dpr && y <= pg.volY + pg.sliderH) {
-                g.draggingVol = true; SetCapture(hwnd); handleVol(static_cast<int>(x));
+                g.draggingVol = true; SetCapture(hwnd); handleVol(static_cast<int>(x)); g.MarkDirty();
             }
         }
         return 0;
@@ -2196,7 +2777,7 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
         // Volume mute header click
         if (x >= pg.innerX && x <= pg.innerX + pg.innerW && y >= pg.volY && y <= pg.volY + 22 * g.dpr) {
-            g.audio.ToggleMute(); g.muted = g.audio.IsMuted(); return 0;
+            g.audio.ToggleMute(); g.muted = g.audio.IsMuted(); g.MarkDirty(); return 0;
         }
         // Tiles
         for (int i = 0; i < 6; ++i) {
@@ -2206,11 +2787,11 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (x >= tx && x <= tx + pg.tileW && y >= ty && y <= ty + pg.tileH) {
                 switch (i) {
                 case 0: g.LaunchTarget(L"ms-settings:network-wifi"); break;
-                case 1: g.darkMode = !g.darkMode; SetSystemDarkMode(g.darkMode); break;
-                case 2: g.quietMode = !g.quietMode; break;
+                case 1: g.ToggleDarkMode(); break;
+                case 2: g.ToggleQuietMode(); break;
                 case 3: g.ToggleTaskbar(); break;
                 case 4: g.ToggleWidgets(); break;
-                case 5: g.presetIdx = (g.presetIdx + 1) % 4; break;
+                case 5: g.SetPreset((g.presetIdx + 1) % 4); break;
                 }
                 return 0;
             }
@@ -2223,6 +2804,7 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     if (i == 0) { SendMediaKey(VK_MEDIA_PREV_TRACK); g.mediaProgress = 0.08f; }
                     else if (i == 1) { SendMediaKey(VK_MEDIA_PLAY_PAUSE); g.mediaPaused = !g.mediaPaused; }
                     else { SendMediaKey(VK_MEDIA_NEXT_TRACK); g.mediaProgress = 0.04f; }
+                    g.MarkDirty();
                     return 0;
                 }
             }
@@ -2235,32 +2817,39 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN: if (wp == VK_ESCAPE) g.TogglePanel(); return 0;
-    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && g.showPanel) g.showPanel = false; return 0;
+    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && g.showPanel) { g.showPanel = false; g.MarkDirty(); } return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto sg = g.ComputeSearchGeom();
-    auto copyMath = [&]() {
-        if (OpenClipboard(hwnd)) {
-            EmptyClipboard();
-            HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE, (g.mathResult.size() + 1) * sizeof(wchar_t));
-            if (m) {
-                std::memcpy(GlobalLock(m), g.mathResult.c_str(), (g.mathResult.size() + 1) * sizeof(wchar_t));
-                GlobalUnlock(m);
-                SetClipboardData(CF_UNICODETEXT, m);
-            }
-            CloseClipboard();
+    auto copyMath = [&](bool closeAfter = true) {
+        if (!g.mathResult.empty() && g.CopyTextToClipboard(hwnd, g.mathResult)) {
+            g.ShowToast(L"Copied: " + g.mathResult, L"\uE8C8");
         }
-        g.ToggleSearch();
+        if (closeAfter) g.ToggleSearch();
     };
     switch (msg) {
+    case WM_NCHITTEST: {
+        if (!g.showSearch || g.searchAnim.val < 0.05f) return HTTRANSPARENT;
+        POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        ScreenToClient(hwnd, &pt);
+        float ySlide = (1.0f - g.searchAnim.val) * 16.0f * g.dpr;
+        float sx = sg.pad, sy = sg.pad + ySlide;
+        float sw = static_cast<float>(g.sSearch.w) - sg.pad * 2.f;
+        float sh = static_cast<float>(g.sSearch.h) - sg.pad * 2.f - 12.f * g.dpr;
+        if (PointInRoundRect(static_cast<float>(pt.x), static_cast<float>(pt.y), sx, sy, sw, sh, 26.f * g.dpr)) {
+            return HTCLIENT;
+        }
+        return HTTRANSPARENT;
+    }
     case WM_MOUSEMOVE: {
         if (!g.showSearch) return 0;
         TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
         TrackMouseEvent(&tme);
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
+        int prevF = g.searchFilterHover, prevH = g.searchHover;
         g.searchFilterHover = -1;
         g.searchHover = -1;
         if (y >= sg.filterY && y <= sg.filterY + sg.filterH) {
@@ -2277,9 +2866,10 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             int idx = static_cast<int>((y - ry) / sg.rowH);
             if (idx >= 0 && idx < static_cast<int>(g.matches.size())) g.searchHover = idx;
         }
+        if (prevF != g.searchFilterHover || prevH != g.searchHover) g.MarkDirty();
         return 0;
     }
-    case WM_MOUSELEAVE: g.searchFilterHover = -1; g.searchHover = -1; return 0;
+    case WM_MOUSELEAVE: g.searchFilterHover = -1; g.searchHover = -1; g.MarkDirty(); return 0;
     case WM_LBUTTONUP: {
         if (!g.showSearch) return 0;
         float x = static_cast<float>(GET_X_LPARAM(lp)), y = static_cast<float>(GET_Y_LPARAM(lp));
@@ -2297,44 +2887,85 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         float ry = sg.rowY0;
         if (!g.mathResult.empty()) {
-            if (y >= ry && y <= ry + 50 * g.dpr) { copyMath(); return 0; }
+            if (y >= ry && y <= ry + 50 * g.dpr) { copyMath(true); return 0; }
             ry += 56 * g.dpr;
         }
         if (y >= ry && y < static_cast<float>(g.sSearch.h) - 38 * g.dpr) {
             int idx = static_cast<int>((y - ry) / sg.rowH);
             if (idx >= 0 && idx < static_cast<int>(g.matches.size())) {
                 std::wstring t = g.matches[idx]->target;
+                HWND wh = g.matches[idx]->windowHwnd;
                 g.ToggleSearch();
-                g.LaunchTarget(t);
+                g.LaunchTarget(t, wh);
             }
         }
         return 0;
     }
     case WM_CHAR:
         if (!g.showSearch) return 0;
-        if (wp == VK_BACK) { if (!g.query.empty()) g.query.pop_back(); g.UpdateSearchResults(); g.caretPhase = 0.0f; }
-        else if (wp == VK_RETURN) {
-            if (!g.mathResult.empty()) copyMath();
+        if (wp == VK_BACK) {
+            if (GetKeyState(VK_CONTROL) < 0) return 0; // handled in WM_KEYDOWN
+            if (g.querySelectedAll) { g.query.clear(); g.querySelectedAll = false; }
+            else if (!g.query.empty()) g.query.pop_back();
+            g.UpdateSearchResults(); g.caretPhase = 0.0f;
+        } else if (wp == VK_RETURN) {
+            if (!g.mathResult.empty()) copyMath(true);
             else if (g.searchSel >= 0 && g.searchSel < static_cast<int>(g.matches.size())) {
                 std::wstring t = g.matches[g.searchSel]->target;
+                HWND wh = g.matches[g.searchSel]->windowHwnd;
                 g.ToggleSearch();
-                g.LaunchTarget(t);
+                g.LaunchTarget(t, wh);
             }
         } else if (wp == VK_TAB) {
             g.searchFilter = static_cast<SearchFilter>((static_cast<int>(g.searchFilter) + 1) % 3);
             g.UpdateSearchResults();
-        } else if (wp >= 32) {
-            g.query.push_back(static_cast<wchar_t>(wp));
+        } else if (wp >= 32 && wp != 127) {
+            if (g.querySelectedAll) { g.query.clear(); g.querySelectedAll = false; }
+            if (g.query.size() < 80) g.query.push_back(static_cast<wchar_t>(wp));
             g.UpdateSearchResults();
             g.caretPhase = 0.0f;
         }
         return 0;
-    case WM_KEYDOWN:
+    case WM_KEYDOWN: {
+        if (!g.showSearch) return 0;
+        bool ctrl = (GetKeyState(VK_CONTROL) < 0);
+        if (ctrl && wp == 'A') {
+            if (!g.query.empty()) { g.querySelectedAll = true; g.MarkDirty(); }
+            return 0;
+        }
+        if (ctrl && wp == 'V') {
+            std::wstring p = g.PasteTextFromClipboard(hwnd);
+            if (!p.empty()) {
+                if (g.querySelectedAll) { g.query.clear(); g.querySelectedAll = false; }
+                for (wchar_t ch : p) {
+                    if (g.query.size() < 80) g.query.push_back(ch);
+                }
+                g.UpdateSearchResults();
+                g.caretPhase = 0.0f;
+            }
+            return 0;
+        }
+        if (ctrl && wp == 'C') {
+            if (!g.mathResult.empty()) {
+                copyMath(false);
+            } else if (!g.query.empty() && g.CopyTextToClipboard(hwnd, g.query)) {
+                g.ShowToast(L"Copied query", L"\uE8C8");
+            }
+            return 0;
+        }
+        if (ctrl && wp == VK_BACK) {
+            if (g.querySelectedAll) { g.query.clear(); g.querySelectedAll = false; }
+            else DeletePrevWord(g.query);
+            g.UpdateSearchResults();
+            g.caretPhase = 0.0f;
+            return 0;
+        }
         if (wp == VK_ESCAPE) g.ToggleSearch();
-        else if (wp == VK_DOWN && !g.matches.empty()) g.searchSel = (g.searchSel + 1) % static_cast<int>(g.matches.size());
-        else if (wp == VK_UP && !g.matches.empty()) g.searchSel = (g.searchSel - 1 + static_cast<int>(g.matches.size())) % static_cast<int>(g.matches.size());
+        else if (wp == VK_DOWN && !g.matches.empty()) { g.searchSel = (g.searchSel + 1) % static_cast<int>(g.matches.size()); g.MarkDirty(); }
+        else if (wp == VK_UP && !g.matches.empty()) { g.searchSel = (g.searchSel - 1 + static_cast<int>(g.matches.size())) % static_cast<int>(g.matches.size()); g.MarkDirty(); }
         return 0;
-    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && g.showSearch) g.showSearch = false; return 0;
+    }
+    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && g.showSearch) { g.showSearch = false; g.MarkDirty(); } return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -2358,19 +2989,29 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     // Comprehensive automated self-test
     if (cmdLine && std::wcsstr(cmdLine, L"--self-test")) {
         bool coreOk = RunCoreSelfTests();
-        bool gfxOk = g.gfx.Init(1280, 720) && g.SavePreviewBmp(L"");
+        bool gfxOk = g.gfx.Init(1280, 720, 1.0f) && g.SavePreviewBmp(L"", false, 1.0f);
         g.Cleanup();
         CoUninitialize();
         return (coreOk && gfxOk) ? 0 : 2;
     }
 
-    // Preview screenshot export (--preview-shot or --preview-shot-light)
+    // Preview screenshot exports (--preview-shot, --preview-shot-light, --preview-shot-dpi150)
+    if (cmdLine && std::wcsstr(cmdLine, L"--preview-shot-dpi150")) {
+        const wchar_t* p = std::wcsstr(cmdLine, L"--preview-shot-dpi150") + 21;
+        while (*p == L' ' || *p == L'"') ++p;
+        std::wstring out = p;
+        while (!out.empty() && (out.back() == L'"' || out.back() == L' ')) out.pop_back();
+        bool ok = g.gfx.Init(1920, 1080, 1.5f) && g.SavePreviewBmp(out, false, 1.5f);
+        g.Cleanup();
+        CoUninitialize();
+        return ok ? 0 : 3;
+    }
     if (cmdLine && std::wcsstr(cmdLine, L"--preview-shot-light")) {
         const wchar_t* p = std::wcsstr(cmdLine, L"--preview-shot-light") + 20;
         while (*p == L' ' || *p == L'"') ++p;
         std::wstring out = p;
         while (!out.empty() && (out.back() == L'"' || out.back() == L' ')) out.pop_back();
-        bool ok = g.gfx.Init(1280, 720) && g.SavePreviewBmp(out, true);
+        bool ok = g.gfx.Init(1280, 720, 1.0f) && g.SavePreviewBmp(out, true, 1.0f);
         g.Cleanup();
         CoUninitialize();
         return ok ? 0 : 3;
@@ -2380,7 +3021,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         while (*p == L' ' || *p == L'"') ++p;
         std::wstring out = p;
         while (!out.empty() && (out.back() == L'"' || out.back() == L' ')) out.pop_back();
-        bool ok = g.gfx.Init(1280, 720) && g.SavePreviewBmp(out, false);
+        bool ok = g.gfx.Init(1280, 720, 1.0f) && g.SavePreviewBmp(out, false, 1.0f);
         g.Cleanup();
         CoUninitialize();
         return ok ? 0 : 3;
@@ -2396,12 +3037,14 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     g.dpr = GetDeviceCaps(sdc, LOGPIXELSX) / 96.0f;
     ReleaseDC(nullptr, sdc);
 
-    if (!g.gfx.Init(static_cast<UINT>(g.monW), static_cast<UINT>(g.monH))) {
+    if (!g.gfx.Init(static_cast<UINT>(g.monW), static_cast<UINT>(g.monH), g.dpr)) {
         MessageBoxW(nullptr, L"BLAST UI could not initialize Direct3D 11 or load glass.hlsl.", kAppFullName, MB_OK | MB_ICONERROR);
         CoUninitialize();
         return 1;
     }
     g.watchdog = SpawnTaskbarWatchdog();
+    g.settingsPath = GetSettingsPath();
+    g.wmTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     g.index = BuildSearchIndex();
     g.darkMode = IsSystemDarkMode();
     g.wifiOnline = IsNetworkConnected();
@@ -2413,6 +3056,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     g.media = DetectNowPlaying();
     g.weather.TriggerRefresh();
     g.InitWidgetLayout(false);
+    g.LoadAndApplySettings();
+    g.isLiveShell = true;
 
     auto reg = [&](const wchar_t* cls, WNDPROC proc) {
         WNDCLASSEXW wc{ sizeof(wc) };
@@ -2429,16 +3074,20 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     reg(kClsWWeather, WidgetProc);
     reg(kClsPanel, PanelProc);
     reg(kClsSearch, SearchProc);
+    reg(kClsToast, ToastProc);
 
     DWORD exBar = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
     DWORD exWid = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
     DWORD exPop = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+    DWORD exToast = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
 
+    int menuH = g.S(kMenuBarHLogical);
     HWND hMenu = CreateWindowExW(exBar, kClsMenu, L"BLAST UI Menu Bar", WS_POPUP | WS_VISIBLE,
-                                 g.monX, g.monY, g.monW, g.S(38), nullptr, nullptr, hInst, nullptr);
-    g.gfx.CreateSurface(g.sMenu, hMenu, static_cast<UINT>(g.monW), static_cast<UINT>(g.S(38)));
+                                 g.monX, g.monY, g.monW, menuH, nullptr, nullptr, hInst, nullptr);
+    g.gfx.CreateSurface(g.sMenu, hMenu, static_cast<UINT>(g.monW), static_cast<UINT>(menuH));
+    g.AddTrayIcon(hMenu);
 
-    int dockW = g.ComputeDockSurfaceW(), dockH = g.S(148);
+    int dockW = g.ComputeDockSurfaceW(), dockH = g.S(kDockSurfaceHLogical);
     int dockX = g.monX + (g.monW - dockW) / 2, dockY = g.monY + g.monH - dockH;
     HWND hDock = CreateWindowExW(exBar, kClsDock, L"BLAST UI Dock", WS_POPUP | WS_VISIBLE,
                                  dockX, dockY, dockW, dockH, nullptr, nullptr, hInst, nullptr);
@@ -2454,16 +3103,22 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     mkWidget(g.wStatus,  kClsWStatus,  L"BLAST UI Status");
     mkWidget(g.wCal,     kClsWCal,     L"BLAST UI Calendar");
     mkWidget(g.wWeather, kClsWWeather, L"BLAST UI Weather");
+    g.ApplyWidgetVisibility();
 
-    int panW = g.S(340), panH = g.S(516);
+    int panW = g.S(kPanelWinW), panH = g.S(kPanelWinH);
     HWND hPan = CreateWindowExW(exPop, kClsPanel, L"BLAST UI Quick Panel", WS_POPUP,
                                 g.monX + g.monW - panW - g.S(12), g.monY + g.S(44), panW, panH, nullptr, nullptr, hInst, nullptr);
     g.gfx.CreateSurface(g.sPanel, hPan, static_cast<UINT>(panW), static_cast<UINT>(panH));
 
-    int srW = g.S(580), srH = g.S(396);
+    int srW = g.S(kSearchWinW), srH = g.S(kSearchWinH);
     HWND hSr = CreateWindowExW(exPop, kClsSearch, L"BLAST UI Quick Search", WS_POPUP,
                                g.monX + (g.monW - srW) / 2, g.monY + g.monH / 5, srW, srH, nullptr, nullptr, hInst, nullptr);
     g.gfx.CreateSurface(g.sSearch, hSr, static_cast<UINT>(srW), static_cast<UINT>(srH));
+
+    int tsW = g.S(260), tsH = g.S(58);
+    HWND hTs = CreateWindowExW(exToast, kClsToast, L"BLAST UI Toast", WS_POPUP,
+                               g.monX + (g.monW - tsW) / 2, g.monY + g.S(44), tsW, tsH, nullptr, nullptr, hInst, nullptr);
+    g.gfx.CreateSurface(g.sToast, hTs, static_cast<UINT>(tsW), static_cast<UINT>(tsH));
 
     RegisterHotKey(hMenu, HOTKEY_SEARCH, MOD_ALT, VK_SPACE);
     RegisterHotKey(hMenu, HOTKEY_TBAR,   MOD_CONTROL | MOD_ALT, 'T');
@@ -2471,6 +3126,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
 
     QueryPerformanceFrequency(&g.freq);
     QueryPerformanceCounter(&g.lastTick);
+    g.MarkDirty();
 
     MSG msg{};
     while (msg.message != WM_QUIT) {
@@ -2485,22 +3141,89 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         float dt = std::clamp(static_cast<float>(now.QuadPart - g.lastTick.QuadPart) / static_cast<float>(g.freq.QuadPart), 0.f, 0.05f);
         g.lastTick = now;
         g.caretPhase += dt * 1.15f;
-        if (g.media.active && !g.mediaPaused) {
+
+        bool animating = false;
+        if (g.showSearch) {
+            bool caretOn = std::fmod(g.caretPhase, 1.0f) < 0.54f;
+            if (caretOn != g.lastCaretOn) { g.lastCaretOn = caretOn; g.MarkDirty(); }
+        }
+        if (g.media.active && !g.mediaPaused && g.showPanel) {
             g.mediaProgress += dt * 0.012f;
             if (g.mediaProgress > 1.0f) g.mediaProgress = 0.02f;
+            g.MarkDirty();
+            animating = true;
+        }
+
+        // Toast countdown
+        if (g.toastTimer > 0.0f) {
+            g.toastTimer -= dt;
+            if (g.toastTimer <= 0.0f) { g.toastTimer = 0.0f; g.MarkDirty(); }
         }
 
         DWORD tick = GetTickCount();
         auto own = g.OwnHwnds();
-        if (tick - g.lastStatsTick > 1500) { g.stats.Sample(); g.lastStatsTick = tick; }
-        if (tick - g.lastTitleTick > 250)  { g.activeTitle = ActiveWindowTitle(own); g.lastTitleTick = tick; }
-        if (tick - g.lastHotTick > 500)    { g.gfx.CheckHotReload(); g.lastHotTick = tick; }
-        if (tick - g.lastNetTick > 5000)   { g.wifiOnline = IsNetworkConnected(); g.lastNetTick = tick; }
-        if (tick - g.lastMediaTick > 2000) { g.media = DetectNowPlaying(); g.lastMediaTick = tick; }
+
+        SYSTEMTIME stNow{}; GetLocalTime(&stNow);
+        if (stNow.wMinute != g.lastClockMinute) { g.lastClockMinute = stNow.wMinute; g.MarkDirty(); }
+
+        bool wf = g.weather.shared->fetching.load();
+        if (g.lastWeatherFetching && !wf) g.MarkDirty();
+        g.lastWeatherFetching = wf;
+
+        if (tick - g.lastStatsTick > 1500) {
+            int pCpu = g.stats.cpuPct, pRam = g.stats.ramPct, pBat = g.stats.batteryPct;
+            g.stats.Sample();
+            if (g.stats.cpuPct != pCpu || g.stats.ramPct != pRam || g.stats.batteryPct != pBat) g.MarkDirty();
+            g.lastStatsTick = tick;
+        }
+        if (tick - g.lastTitleTick > 250) {
+            std::wstring prevTitle = g.activeTitle;
+            g.activeTitle = ActiveWindowTitle(own);
+            if (g.activeTitle != prevTitle) g.MarkDirty();
+            g.lastTitleTick = tick;
+        }
+        if (tick - g.lastHotTick > 500) {
+            bool attempted = false;
+            bool ok = g.gfx.CheckHotReload(&attempted);
+            if (attempted) {
+                if (ok) g.ShowToast(L"Reloaded glass.hlsl", L"\uE72C", false);
+                else    g.ShowToast(L"glass.hlsl compile error (kept previous)", L"\uE783", true, 3.2f);
+            }
+            g.lastHotTick = tick;
+        }
+        if (tick - g.lastNetTick > 5000) {
+            bool prevNet = g.wifiOnline;
+            g.wifiOnline = IsNetworkConnected();
+            if (g.wifiOnline != prevNet) g.MarkDirty();
+            g.lastNetTick = tick;
+        }
+        if (tick - g.lastMediaTick > 2000) {
+            std::wstring prevMt = g.media.title;
+            bool prevAct = g.media.active;
+            g.media = DetectNowPlaying();
+            if (g.media.title != prevMt || g.media.active != prevAct) g.MarkDirty();
+            g.lastMediaTick = tick;
+        }
         if (tick - g.lastWinTick > 700) {
+            std::vector<HWND> prevHwnds;
+            for (const auto& lw : g.liveWindows) prevHwnds.push_back(lw.hwnd);
+            HWND prevFg = nullptr;
+            for (const auto& lw : g.liveWindows) if (lw.focused) { prevFg = lw.hwnd; break; }
             g.liveWindows = EnumerateRunningWindows(own, 10);
-            g.RebuildDockList(g.sDock.d2dCtx);
-            g.SyncDockWindowSize();
+            bool changed = (g.liveWindows.size() != prevHwnds.size());
+            HWND newFg = nullptr;
+            if (!changed) {
+                for (size_t i = 0; i < g.liveWindows.size(); ++i) {
+                    if (g.liveWindows[i].hwnd != prevHwnds[i]) { changed = true; break; }
+                    if (g.liveWindows[i].focused) newFg = g.liveWindows[i].hwnd;
+                }
+            }
+            if (newFg != prevFg) changed = true;
+            if (changed) {
+                g.RebuildDockList(g.sDock.d2dCtx);
+                g.SyncDockWindowSize();
+                g.MarkDirty();
+            }
             g.lastWinTick = tick;
         }
         if (tick - g.lastFsTick > 400) {
@@ -2509,25 +3232,54 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
                 g.hiddenForFullscreen = fs;
                 int c = fs ? SW_HIDE : SW_SHOWNA;
                 ShowWindow(hMenu, c); ShowWindow(hDock, c);
+                if (fs) ShowWindow(hTs, SW_HIDE);
                 g.ApplyWidgetVisibility();
+                g.MarkDirty();
             }
             g.lastFsTick = tick;
         }
 
         // Smooth spring animations
+        float prevPan = g.panelAnim.val, prevSr = g.searchAnim.val, prevTs = g.toastAnim.val;
         g.panelAnim.Step(g.showPanel ? 1.0f : 0.0f, 340.0f, 24.0f, dt);
         g.searchAnim.Step(g.showSearch ? 1.0f : 0.0f, 360.0f, 26.0f, dt);
+        g.toastAnim.Step(g.toastTimer > 0.0f ? 1.0f : 0.0f, 320.0f, 24.0f, dt);
+        if (std::fabs(g.panelAnim.val - prevPan) > 0.001f ||
+            std::fabs(g.searchAnim.val - prevSr) > 0.001f ||
+            std::fabs(g.toastAnim.val - prevTs) > 0.001f) {
+            g.MarkDirty();
+            animating = true;
+        }
         if (!g.showPanel && g.panelAnim.val < 0.01f && IsWindowVisible(hPan)) ShowWindow(hPan, SW_HIDE);
         if (!g.showSearch && g.searchAnim.val < 0.01f && IsWindowVisible(hSr)) ShowWindow(hSr, SW_HIDE);
+        if (g.toastTimer <= 0.0f && g.toastAnim.val < 0.01f && IsWindowVisible(hTs)) ShowWindow(hTs, SW_HIDE);
 
-        for (int i = 0; i < 8; ++i) g.menuHoverAnim[i] = ExpLerp(g.menuHoverAnim[i], (g.menuHoverIdx == i) ? 1.0f : 0.0f, 18.0f, dt);
-        for (int i = 0; i < 6; ++i) g.panelTileHover[i] = ExpLerp(g.panelTileHover[i], (g.panelHoverTile == i) ? 1.0f : 0.0f, 18.0f, dt);
-        for (int i = 0; i < 3; ++i) g.panelMediaHover[i] = ExpLerp(g.panelMediaHover[i], (g.panelHoverMedia == i) ? 1.0f : 0.0f, 18.0f, dt);
-        for (int i = 0; i < 3; ++i) g.panelActionHover[i] = ExpLerp(g.panelActionHover[i], (g.panelHoverAction == i) ? 1.0f : 0.0f, 18.0f, dt);
+        for (int i = 0; i < 8; ++i) {
+            float o = g.menuHoverAnim[i];
+            g.menuHoverAnim[i] = ExpLerp(o, (g.menuHoverIdx == i) ? 1.0f : 0.0f, 18.0f, dt);
+            if (std::fabs(g.menuHoverAnim[i] - o) > 0.003f) { g.MarkDirty(); animating = true; }
+        }
+        for (int i = 0; i < 6; ++i) {
+            float o = g.panelTileHover[i];
+            g.panelTileHover[i] = ExpLerp(o, (g.panelHoverTile == i) ? 1.0f : 0.0f, 18.0f, dt);
+            if (std::fabs(g.panelTileHover[i] - o) > 0.003f) { g.MarkDirty(); animating = true; }
+        }
+        for (int i = 0; i < 3; ++i) {
+            float o = g.panelMediaHover[i];
+            g.panelMediaHover[i] = ExpLerp(o, (g.panelHoverMedia == i) ? 1.0f : 0.0f, 18.0f, dt);
+            if (std::fabs(g.panelMediaHover[i] - o) > 0.003f) { g.MarkDirty(); animating = true; }
+        }
+        for (int i = 0; i < 3; ++i) {
+            float o = g.panelActionHover[i];
+            g.panelActionHover[i] = ExpLerp(o, (g.panelHoverAction == i) ? 1.0f : 0.0f, 18.0f, dt);
+            if (std::fabs(g.panelActionHover[i] - o) > 0.003f) { g.MarkDirty(); animating = true; }
+        }
 
         // Animate widget snap settling & hover glow
         for (auto* ww : g.AllWidgets()) {
-            ww->hoverAnim = ExpLerp(ww->hoverAnim, ww->mouseIn ? 1.0f : 0.0f, 14.0f, dt);
+            float oh = ww->hoverAnim;
+            ww->hoverAnim = ExpLerp(oh, ww->mouseIn ? 1.0f : 0.0f, 14.0f, dt);
+            if (std::fabs(ww->hoverAnim - oh) > 0.003f) { g.MarkDirty(); animating = true; }
             if (!ww->dragging && ww->surf.hwnd) {
                 float ox = ww->animX.val, oy = ww->animY.val;
                 ww->animX.Step(ww->x, 300.0f, 26.0f, dt);
@@ -2536,12 +3288,15 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
                     SetWindowPos(ww->surf.hwnd, nullptr, static_cast<int>(std::lround(ww->animX.val)),
                                  static_cast<int>(std::lround(ww->animY.val)), 0, 0,
                                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    g.MarkDirty();
+                    animating = true;
                 }
             }
         }
 
         if (!g.hiddenForFullscreen) {
-            g.gfx.CaptureDesktop();
+            bool newDeskFrame = g.gfx.CaptureDesktop();
+            if (newDeskFrame) g.MarkDirty();
 
             // Animate dock magnification & spring bounce
             float dX, dY, dW, dH;
@@ -2560,35 +3315,48 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
                         if (std::fabs(static_cast<float>(g.dockMouse.x) - cx) < (baseIcon + gap) * 0.5f) hovered = i;
                     }
                 }
-                g.dock[i].scale = ExpLerp(g.dock[i].scale, tgt, 16.0f, dt);
+                float oldSc = g.dock[i].scale;
+                g.dock[i].scale = ExpLerp(oldSc, tgt, 16.0f, dt);
+                if (std::fabs(g.dock[i].scale - oldSc) > 0.002f) { g.MarkDirty(); animating = true; }
                 if (g.dock[i].bounce > 0.f || g.dock[i].bounceV != 0.f) {
                     g.dock[i].bounce += g.dock[i].bounceV * dt;
                     g.dock[i].bounceV -= 920.f * dt;
                     if (g.dock[i].bounce <= 0.f) { g.dock[i].bounce = 0.f; g.dock[i].bounceV = 0.f; }
+                    g.MarkDirty();
+                    animating = true;
                 }
             }
-            g.dockHover = hovered;
+            if (hovered != g.dockHover) { g.dockHover = hovered; g.MarkDirty(); }
 
-            RECT drc{}; GetWindowRect(hDock, &drc);
-            g.RenderMenuBar(g.sMenu, static_cast<float>(0), static_cast<float>(0));
-            g.RenderDock(g.sDock, static_cast<float>(drc.left - g.monX), static_cast<float>(drc.top - g.monY));
-            if (g.showWidgets) {
-                g.RenderWidgetWin(g.wClock,   0);
-                g.RenderWidgetWin(g.wStatus,  1);
-                g.RenderWidgetWin(g.wCal,     2);
-                g.RenderWidgetWin(g.wWeather, 3);
+            if (g.dirty || animating) {
+                g.dirty = false;
+                RECT drc{}; GetWindowRect(hDock, &drc);
+                g.RenderMenuBar(g.sMenu, static_cast<float>(0), static_cast<float>(0));
+                g.RenderDock(g.sDock, static_cast<float>(drc.left - g.monX), static_cast<float>(drc.top - g.monY));
+                if (g.showWidgets) {
+                    g.RenderWidgetWin(g.wClock,   0);
+                    g.RenderWidgetWin(g.wStatus,  1);
+                    g.RenderWidgetWin(g.wCal,     2);
+                    g.RenderWidgetWin(g.wWeather, 3);
+                }
+                if (g.panelAnim.val > 0.01f) {
+                    RECT prc{}; GetWindowRect(hPan, &prc);
+                    g.RenderQuickPanel(g.sPanel, static_cast<float>(prc.left - g.monX), static_cast<float>(prc.top - g.monY), g.panelAnim.val);
+                }
+                if (g.searchAnim.val > 0.01f) {
+                    RECT src{}; GetWindowRect(hSr, &src);
+                    g.RenderSearch(g.sSearch, static_cast<float>(src.left - g.monX), static_cast<float>(src.top - g.monY), g.searchAnim.val);
+                }
+                if (g.toastAnim.val > 0.01f) {
+                    RECT trc{}; GetWindowRect(hTs, &trc);
+                    g.RenderToast(g.sToast, static_cast<float>(trc.left - g.monX), static_cast<float>(trc.top - g.monY), g.toastAnim.val);
+                }
+                g.gfx.dcomp->Commit();
             }
-            if (g.panelAnim.val > 0.01f) {
-                RECT prc{}; GetWindowRect(hPan, &prc);
-                g.RenderQuickPanel(g.sPanel, static_cast<float>(prc.left - g.monX), static_cast<float>(prc.top - g.monY), g.panelAnim.val);
-            }
-            if (g.searchAnim.val > 0.01f) {
-                RECT src{}; GetWindowRect(hSr, &src);
-                g.RenderSearch(g.sSearch, static_cast<float>(src.left - g.monX), static_cast<float>(src.top - g.monY), g.searchAnim.val);
-            }
-            g.gfx.dcomp->Commit();
         }
-        Sleep(14);
+        // Idle-aware throttling: sleep longer when nothing is animating or dirty (wakes immediately on input!)
+        DWORD waitMs = animating ? 14 : (g.gfx.usingLiveCapture ? 33 : 60);
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, waitMs, QS_ALLINPUT);
     }
 
     UnregisterHotKey(hMenu, HOTKEY_SEARCH);

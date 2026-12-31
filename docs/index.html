@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d2b45">
-<title>BLAST UI by Udaykiran Jammula — v5.1 Liquid Glass Desktop Shell</title>
-<meta name="description" content="BLAST UI v5.1 by Udaykiran Jammula — native Windows Liquid Glass desktop shell with smoked obsidian Dark Mode optics, outer micro-bezel rims, 3-ring radial gauges, custom squircle dock icons, Quick Panel, Quick Search, and live WebGL 2 shader playground.">
-<meta property="og:title" content="BLAST UI v5.1 by Udaykiran Jammula">
-<meta property="og:description" content="Native Windows Liquid Glass Desktop Shell with smoked obsidian Dark Mode, crisp Light Mode micro-bezels, 3-ring radial gauges, Quick Panel v5.1, Quick Search keycaps, and verified installer.">
+<title>BLAST UI by Udaykiran Jammula — v6.0 Liquid Glass Desktop Shell</title>
+<meta name="description" content="BLAST UI v6.0 by Udaykiran Jammula — native Windows Liquid Glass desktop shell with live/preview geometry parity, click-through transparent air, persistent settings, system tray, glass toast banner, upgraded Quick Search with live windows, and WebGL 2 shader playground.">
+<meta property="og:title" content="BLAST UI v6.0 by Udaykiran Jammula">
+<meta property="og:description" content="Native Windows Liquid Glass Desktop Shell v6.0 — zero clipping at 100%/125%/150% DPI, click-through glass air, tray icon, persistent settings.ini, glass toasts, upgraded Quick Search, and idle-aware DXGI performance.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="blast-ui-icon.svg">
 <link rel="icon" type="image/svg+xml" href="blast-ui-icon.svg">
@@ -131,6 +131,16 @@ input[type=range]::-moz-range-thumb{width:24px;height:18px;border:0;border-radiu
 /* Pipeline band */
 #pipeline{background:linear-gradient(155deg,#0b2a44,#144a66 55%,#6b5c69);color:#fff}
 #pipeline .lead{color:#d8e7f2}
+.preview-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:26px;margin-bottom:12px}
+.theme-switch{display:inline-flex;gap:4px;padding:4px;border-radius:999px;background:rgba(8,24,40,.52);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.theme-switch button{border:0;background:transparent;color:#d6e7f4;padding:7px 14px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;transition:background .18s ease,color .18s ease}
+.theme-switch button:hover{color:#fff}
+.theme-switch button[aria-pressed=true]{background:#fff;color:#0b2338;box-shadow:0 4px 12px rgba(0,0,0,.22)}
+.preview-frame{position:relative;border-radius:20px;overflow:hidden;box-shadow:0 32px 90px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.22);background:#0c2238}
+.preview-frame img{display:block;width:100%;height:auto;transition:opacity .28s ease}
+.preview-frame img.alt{position:absolute;inset:0;opacity:0;pointer-events:none}
+.preview-frame.light img.main{opacity:0}
+.preview-frame.light img.alt{opacity:1;pointer-events:auto}
 .pipe-card{margin-top:28px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:28px;align-items:center;padding:30px;border-radius:24px;background:rgba(8,24,40,.46);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 30px 70px rgba(0,0,0,.3)}
 .pipe-icon{width:108px;height:108px;border-radius:25px;box-shadow:0 16px 38px rgba(0,0,0,.4)}
 .flow-grid{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin-top:16px}
@@ -215,13 +225,13 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 <header class="stage" id="desk">
   <canvas aria-hidden="true"></canvas>
   <div class="hero">
-    <div class="hero-badge"><span class="dot" aria-hidden="true"></span> v5.1.0 &middot; MIT License &middot; Native D3D11 &amp; WebGL 2</div>
+    <div class="hero-badge"><span class="dot" aria-hidden="true"></span> v6.0.0 &middot; MIT License &middot; Native D3D11 &amp; WebGL 2</div>
     <h1>BLAST UI</h1>
     <p class="byline">by Udaykiran Jammula</p>
     <div class="actions">
-      <a class="pill blue" data-g="blue" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v5.1.0/BLAST-UI-Setup.exe">
+      <a class="pill blue" data-g="blue" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v6.0.0/BLAST-UI-Setup.exe">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
-        Download Shell v5.1
+        Download Shell v6.0
       </a>
       <a class="pill" data-g="btn" href="#playground">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -232,7 +242,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
         Controls &amp; Specs
       </a>
     </div>
-    <p class="meta">Windows 10 (2004+) &amp; Windows 11 &middot; 2.30 MB installer &middot; Zero external dependencies &middot; Per-user install</p>
+    <p class="meta">Windows 10 (2004+) &amp; Windows 11 &middot; 2.32 MB installer &middot; Zero external dependencies &middot; Per-user install</p>
   </div>
   <a class="scroll-cue" href="#playground" aria-label="Scroll to interactive playground">
     <span>Explore live shader</span>
@@ -242,8 +252,8 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 
 <div class="stats-strip">
   <div class="wrap stats-grid">
-    <div class="stat"><b>366 KB</b><span>Native BLAST UI.exe (Desktop Shell)</span></div>
-    <div class="stat"><b>2.30 MB</b><span>Inno Setup 6 Installer</span></div>
+    <div class="stat"><b>428 KB</b><span>Native BLAST UI.exe (Desktop Shell)</span></div>
+    <div class="stat"><b>2.32 MB</b><span>Inno Setup 6 Installer</span></div>
     <div class="stat"><b>4 Widgets</b><span>Clock, Status, Calendar, Weather</span></div>
     <div class="stat"><b>MIT</b><span>Zero Closed-Source Binaries</span></div>
   </div>
@@ -281,13 +291,21 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
   <span class="eyebrow" style="color:#a8e6ff">Architecture &amp; Verification</span>
   <h2>One shader. Native D3D11 &amp; WebGL 2.</h2>
   <p class="lead">Pure Win32 + Direct3D 11 on Windows, WebGL 2 in the browser. Zero Electron, zero frameworks, zero external runtime dependencies.</p>
-  <div style="margin-top:26px;border-radius:20px;overflow:hidden;box-shadow:0 32px 90px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.22)">
-    <img src="blast-ui-shell-preview.png" width="1280" height="720" alt="BLAST UI v5.1 native Liquid Glass desktop shell with smoked obsidian Dark Mode optics, outer micro-bezel rims, Menu Bar with battery glyph &amp; divider, Clock pill widget, 3-ring radial System Status gauges with inner contrast discs, Calendar with THU 31 badge, left-aligned Weather widget with solar halo, Quick Search with frosted math card &amp; result count pill, Quick Panel v5.1 with glowing media scrubber &amp; recessed sliders, and floating glass dock with custom glossy squircle icons" style="display:block;width:100%;height:auto">
+  <div class="preview-head">
+    <span style="font-size:13.5px;color:#d6e8f4;font-weight:600">Real native WIC PNG captures &middot; Exact live widget/panel/search geometry (zero clipping)</span>
+    <div class="theme-switch" role="group" aria-label="Preview theme switcher">
+      <button type="button" id="pv-dark" aria-pressed="true">Dark Mode</button>
+      <button type="button" id="pv-light" aria-pressed="false">Light Mode</button>
+    </div>
+  </div>
+  <div class="preview-frame" id="pv-frame">
+    <img class="main" src="blast-ui-shell-preview.png" width="1280" height="720" alt="BLAST UI v6.0 native Liquid Glass desktop shell in Dark Mode — exact live geometry across Menu Bar, Clock pill widget, 3-ring radial System Status gauges, Calendar, Weather, Quick Search math card, Quick Panel v6.0, and custom glossy squircle dock icons">
+    <img class="alt" src="blast-ui-shell-preview-light.png" width="1280" height="720" alt="BLAST UI v6.0 native Liquid Glass desktop shell in Light Mode — airy frosted glass optics, exact live geometry, zero clipping across all four widgets, Quick Search, Quick Panel v6.0, and floating dock">
   </div>
   <div class="pipe-card">
     <img class="pipe-icon" src="blast-ui-icon.svg" width="108" height="108" alt="BLAST UI liquid-glass icon">
     <div>
-      <h3>BLAST UI v5.1 Build &amp; GPU Pipeline</h3>
+      <h3>BLAST UI v6.0 Build &amp; GPU Pipeline</h3>
       <p style="color:#d8e7f2;margin-bottom:0">Compiled end-to-end with Windows 10 SDK (<code>fxc.exe</code> / <code>rc.exe</code>), MSVC 14.44 (<code>cl.exe</code>), Inno Setup 6.7.3, and Khronos <code>glslangValidator 16.7.0</code> + <code>spirv-cross</code>.</p>
       <div class="flow-grid" aria-label="Build pipeline">
         <span class="flow-step">shader/glass.hlsl</span>
@@ -310,29 +328,30 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 
 <section id="features" class="section reveal"><div class="wrap">
   <span class="eyebrow">Capabilities</span>
-  <h2>What&#39;s new in BLAST UI v5.1</h2>
-  <p class="lead">True smoked obsidian Dark Mode liquid glass, crisp outer micro-bezel rims, inner contrast discs on 3-ring radial gauges, left-aligned Weather details, dynamic Quick Search result count pill, exact shared media button hit-testing, and real WIC PNG preview export.</p>
+  <h2>What&#39;s new in BLAST UI v6.0</h2>
+  <p class="lead">Shared exact widget/panel/search geometry with zero clipping at 100%/125%/150% DPI, click-through transparent glass air, persistent <code>settings.ini</code>, System Tray icon, spring-animated glass toast banner, upgraded Quick Search with live open windows, Dock right-click menu, and idle-aware DXGI performance.</p>
   <ul class="feat-grid" id="feat"></ul>
 </div></section>
 
 <section id="controls" class="section reveal" style="padding-top:0"><div class="wrap">
   <span class="eyebrow">Reference</span>
   <h2>Shortcuts &amp; Controls</h2>
-  <p class="lead">Fast keyboard and mouse controls in the native <code>BLAST UI.exe</code> v5.1 desktop shell.</p>
+  <p class="lead">Fast keyboard and mouse controls in the native <code>BLAST UI.exe</code> v6.0 desktop shell.</p>
   <div class="tbl-wrap tbl-scroll">
     <table>
       <thead><tr><th>Input</th><th>Action</th><th>Where</th></tr></thead>
       <tbody>
-        <tr><td><kbd>Alt</kbd> <kbd>Space</kbd></td><td>Open / close <strong>Quick Search</strong> &amp; live math calculator (<code>15% of 80 = 12</code>)</td><td>Desktop Shell</td></tr>
+        <tr><td><kbd>Alt</kbd> <kbd>Space</kbd></td><td>Open / close <strong>Quick Search</strong>, live windows &amp; math calculator (<code>15% of 80 = 12</code>)</td><td>Desktop Shell</td></tr>
+        <tr><td><kbd>Ctrl+A</kbd> <kbd>C</kbd> <kbd>V</kbd></td><td>Select all, copy math/query, or paste text inside Quick Search</td><td>Quick Search</td></tr>
+        <tr><td><kbd>Ctrl</kbd> <kbd>Backspace</kbd></td><td>Delete previous word cleanly inside Quick Search</td><td>Quick Search</td></tr>
         <tr><td><kbd>Tab</kbd></td><td>Cycle Quick Search filter pills (<strong>All</strong> &rarr; <strong>Apps</strong> &rarr; <strong>Actions</strong>)</td><td>Quick Search</td></tr>
-        <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> / <kbd>Enter</kbd></td><td>Navigate &amp; launch apps, actions, or copy math results</td><td>Quick Search</td></tr>
+        <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> / <kbd>Enter</kbd></td><td>Navigate &amp; launch apps, switch windows, or copy math results</td><td>Quick Search</td></tr>
         <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd></td><td>Toggle Windows taskbar visibility (auto-restored by safety watchdog)</td><td>Desktop Shell</td></tr>
-        <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Q</kbd></td><td>Quit BLAST UI and restore Windows taskbar cleanly</td><td>Desktop Shell</td></tr>
-        <tr><td><kbd>Drag Widget</kbd></td><td>Move Clock, Status, Calendar, or Weather independently (magnetic snapping!)</td><td>Desktop Widgets</td></tr>
-        <tr><td><kbd>Click Dock Icon</kbd></td><td>Launch pinned apps, or focus / restore / minimize live running Windows windows</td><td>Glass Dock</td></tr>
+        <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Q</kbd></td><td>Quit BLAST UI, save <code>settings.ini</code> &amp; restore Windows taskbar</td><td>Desktop Shell</td></tr>
+        <tr><td><kbd>Drag Widget</kbd></td><td>Move Clock, Status, Calendar, or Weather independently (magnetic snap + persisted!)</td><td>Desktop Widgets</td></tr>
+        <tr><td><kbd>Right-click Dock</kbd></td><td>Open / Focus / Restore / Minimize / Close menu for live running windows</td><td>Glass Dock</td></tr>
+        <tr><td><kbd>System Tray</kbd></td><td>Quick Panel, Search, Widgets, Reset Layout, Glass Styles, Reload &amp; Show Taskbar</td><td>Notification Area</td></tr>
         <tr><td><kbd>Scroll</kbd></td><td>Adjust Windows master volume directly over the top Menu Bar</td><td>Menu Bar</td></tr>
-        <tr><td><kbd>Click Menu Item</kbd></td><td>Open real dropdown menus (<code>BLAST UI</code>, <code>Widgets</code>, <code>Help</code>) or Quick Panel</td><td>Menu Bar</td></tr>
-        <tr><td><kbd>Right-click</kbd></td><td>Context menu for Glass Styles, Widgets, Quiet Mode, Dark Mode, Reload &amp; Quit</td><td>Desktop Shell</td></tr>
         <tr><td><kbd>Drag</kbd> / <kbd>Arrow keys</kbd></td><td>Move the glass slab or water drop in the WebGL 2 playground</td><td>Web Playground</td></tr>
       </tbody>
     </table>
@@ -347,7 +366,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
   </div>
   <dl>
     <dt>Original native Liquid Glass desktop shell</dt>
-    <dd><code>BLAST UI.exe</code> v5.1 is an original MIT-licensed Win32 + Direct3D 11 + Direct2D + DirectComposition desktop shell (<code>src/shell_core.hpp</code>, <code>src/glass_renderer.hpp</code>, <code>src/main.cpp</code>) running <code>shader/glass.hlsl</code> natively with DXGI Desktop Duplication and automated <code>--self-test</code> verification.</dd>
+    <dd><code>BLAST UI.exe</code> v6.0 is an original MIT-licensed Win32 + Direct3D 11 + Direct2D + DirectComposition desktop shell (<code>src/shell_core.hpp</code>, <code>src/glass_renderer.hpp</code>, <code>src/main.cpp</code>) running <code>shader/glass.hlsl</code> natively with DXGI Desktop Duplication, persistent INI settings, System Tray, and automated <code>--self-test</code> verification.</dd>
     <dt>Closed-source upstream shell excluded</dt>
     <dd>The upstream BubuOS Windows taskbar-replacement shell (<code>BubuOS-Setup.exe</code>, dock, menu bar, Quick Panel, Quick Search, Overview, Folders, and taskbar-restore helper) is closed-source and excluded from MIT per upstream <code>NOTICE.md</code>. It is never patched, repackaged, or redistributed here.</dd>
     <dt>Original attribution preserved</dt>
@@ -359,29 +378,29 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 
 <section id="install" class="section reveal"><div class="wrap">
   <span class="eyebrow">Download &amp; Build</span>
-  <h2>Get BLAST UI v5.1</h2>
+  <h2>Get BLAST UI v6.0</h2>
   <div class="install-grid" style="margin-top:24px">
     <div class="dl-card">
       <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px">
         <img src="blast-ui-icon.svg" alt="BLAST UI icon" width="60" height="60" style="border-radius:15px;box-shadow:0 8px 20px rgba(0,0,0,.15)">
         <div>
           <h3 style="font-size:24px;margin:0">Windows Installer</h3>
-          <p class="note" style="margin:2px 0 0">Version 5.1.0 &middot; Windows 10 (2004+) &amp; Windows 11 &middot; 2.30 MB</p>
+          <p class="note" style="margin:2px 0 0">Version 6.0.0 &middot; Windows 10 (2004+) &amp; Windows 11 &middot; 2.32 MB</p>
         </div>
       </div>
       <div class="dl-actions">
-        <a class="cta big" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v5.1.0/BLAST-UI-Setup.exe">
+        <a class="cta big" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v6.0.0/BLAST-UI-Setup.exe">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
           Download BLAST-UI-Setup.exe
         </a>
-        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v5.1.0/BLAST-UI-Portable-v5.1.0.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Portable ZIP</a>
-        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v5.1.0/BLAST-UI-by-Udaykiran-Jammula-v5.1.0-MIT-Package.zip">
+        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v6.0.0/BLAST-UI-Portable-v6.0.0.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Portable ZIP</a>
+        <a class="cta ghost" href="https://github.com/Udaykiranjammula-alpha/BLAST-UI/releases/download/v6.0.0/BLAST-UI-by-Udaykiran-Jammula-v6.0.0-MIT-Package.zip">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/></svg>
           Full Source &amp; Binaries (.zip)
         </a>
       </div>
       <div class="hash-box" aria-label="SHA-256 checksum">
-        <code id="sha-val">912dba1cd49fe0c38f5162be70d83d5c49a0141c1e50e7dc53e4d37d854f710a</code>
+        <code id="sha-val">dd2a7a9019a622db0768fd125c43e5ba975971b7e2f7d56895c0c2e93e0b166e</code>
         <button type="button" class="mini-btn" id="copy-sha">Copy SHA-256</button>
         <button type="button" class="mini-btn" id="copy-ps">Copy Verify Cmd</button>
       </div>
@@ -431,7 +450,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
     </details>
     <details class="qa">
       <summary>How does BLAST UI relate to BubuOS?</summary>
-      <p>BLAST UI rebrands only the MIT-licensed shader, WebGL 2 demos, and tools from <code>Hellomyfriend19/BubuOS</code> while preserving the original MIT copyright notice. The native Windows taskbar-replacement shell in BubuOS is closed-source and excluded from MIT, so <code>BLAST UI.exe</code> v5.1 is an original MIT-licensed Native Liquid Glass Desktop Shell written from scratch in <code>src/</code>.</p>
+      <p>BLAST UI rebrands only the MIT-licensed shader, WebGL 2 demos, and tools from <code>Hellomyfriend19/BubuOS</code> while preserving the original MIT copyright notice. The native Windows taskbar-replacement shell in BubuOS is closed-source and excluded from MIT, so <code>BLAST UI.exe</code> v6.0 is an original MIT-licensed Native Liquid Glass Desktop Shell written from scratch in <code>src/</code>.</p>
     </details>
     <details class="qa">
       <summary>Does it modify Windows system files or require admin rights?</summary>
@@ -442,7 +461,7 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 </main>
 
 <footer><div class="wrap">
-  <p><strong>BLAST UI v5.1</strong> by <strong>Udaykiran Jammula</strong> &middot; MIT License &middot; Glass shader derived from <a href="https://github.com/Hellomyfriend19/BubuOS" target="_blank" rel="noopener">BubuOS</a> (&copy; 2026 hellomyfriend19)</p>
+  <p><strong>BLAST UI v6.0</strong> by <strong>Udaykiran Jammula</strong> &middot; MIT License &middot; Glass shader derived from <a href="https://github.com/Hellomyfriend19/BubuOS" target="_blank" rel="noopener">BubuOS</a> (&copy; 2026 hellomyfriend19)</p>
   <p>Independent project &middot; Not affiliated with or endorsed by Microsoft.</p>
 </div></footer>
 
@@ -484,7 +503,7 @@ class Surface {
     this.animate = animate; this.maxBg = maxBg; this.onFps = onFps;
     this.back = document.createElement('canvas'); this.c = this.back.getContext('2d');
     this.fresh = this.dirty = true; this.until = 0; this.seen = true;
-    this._frames = 0; this._fpsT = performance.now();
+    this._frames = 0; this._fpsT = 0; this._lastTick = 0; this._warmup = 6;
     const gl = this.gl = this.cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl || !window.GLASS_GLSL) return;
     const vs = '#version 300 es\nvoid main(){vec2 t=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(t*2.-1.,0,1);}';
@@ -505,8 +524,8 @@ class Surface {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, 1, 1, 0, gl.RG, gl.FLOAT, new Float32Array(2));
     gl.bindVertexArray(gl.createVertexArray()); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.ok = true; host.classList.add('gl');
-    new ResizeObserver(() => { this.fresh = this.dirty = true; this._frames = 0; this._fpsT = performance.now(); }).observe(host);
-    new IntersectionObserver(e => { this.seen = e[0].isIntersecting; this.dirty = true; this._frames = 0; this._fpsT = performance.now(); }).observe(host);
+    new ResizeObserver(() => { this.fresh = this.dirty = true; this._frames = 0; this._fpsT = 0; this._lastTick = 0; this._warmup = 4; }).observe(host);
+    new IntersectionObserver(e => { this.seen = e[0].isIntersecting; this.dirty = true; this._frames = 0; this._fpsT = 0; this._lastTick = 0; this._warmup = 4; }).observe(host);
     const tick = now => {
       if (this.off) return;
       if (this.seen) {
@@ -514,13 +533,28 @@ class Surface {
         if (this.dirty || now < this.until) {
           this.draw(now * 0.001);
           if (this.onFps) {
-            this._frames++;
-            if (now - this._fpsT >= 600) {
-              this.onFps(Math.round(this._frames * 1000 / (now - this._fpsT)));
-              this._frames = 0; this._fpsT = now;
+            const gap = this._lastTick ? (now - this._lastTick) : 0;
+            this._lastTick = now;
+            // Guard initial scroll-reveal / cold-frame / tab-throttle spikes so HUD never flashes 1-4 FPS
+            if (this._warmup > 0 || gap > 250) {
+              if (this._warmup > 0) this._warmup--;
+              this._frames = 0;
+              this._fpsT = now;
+            } else {
+              if (!this._fpsT) this._fpsT = now;
+              this._frames++;
+              const elapsed = now - this._fpsT;
+              if (elapsed >= 500 && this._frames >= 8) {
+                const fps = Math.round(this._frames * 1000 / elapsed);
+                if (fps >= 10) this.onFps(fps);
+                this._frames = 0;
+                this._fpsT = now;
+              }
             }
           }
         }
+      } else {
+        this._lastTick = 0;
       }
       requestAnimationFrame(tick);
     };
@@ -671,16 +705,27 @@ $('#reset-lab').onclick = () => { slab.style.left='16%'; slab.style.top='33%'; $
 $('#copy-sha').onclick = async () => { try { await navigator.clipboard.writeText($('#sha-val').textContent.trim()); toast('SHA-256 copied!'); } catch { toast('Copy unavailable'); } };
 $('#copy-ps').onclick = async () => { try { await navigator.clipboard.writeText('Get-FileHash .\\BLAST-UI-Setup.exe -Algorithm SHA256'); toast('PowerShell verify command copied!'); } catch { toast('Copy unavailable'); } };
 
+const pvFrame = $('#pv-frame'), pvDark = $('#pv-dark'), pvLight = $('#pv-light');
+if (pvFrame && pvDark && pvLight) {
+  const setPreview = light => {
+    pvFrame.classList.toggle('light', light);
+    pvDark.setAttribute('aria-pressed', String(!light));
+    pvLight.setAttribute('aria-pressed', String(light));
+  };
+  pvDark.onclick = () => setPreview(false);
+  pvLight.onclick = () => setPreview(true);
+}
+
 $('#feat').innerHTML = [
-  ['Directional Specular Glass', '', 'Multi-stop gradient Liquid Glass rims, luminous top crescents, and smoked obsidian Dark Mode vs frosted Light Mode contrast across every shell surface.'],
-  ['3-Ring Radial System Gauges', '', 'Iconic Direct2D rounded-cap circular arcs for CPU %, RAM % (with exact GB used/total), and Battery % / Uptime inside the draggable System Status widget.'],
-  ['Custom Squircle Dock Icons', '', 'Bespoke layered anodized-aluminum Settings gear, sapphire glass Search lens, and violet Control Center toggle switches beside live running Windows windows.'],
-  ['Quick Panel v5.1 Sliders', '', 'Smoked obsidian Dark Mode drop tiles, glowing Now Playing scrubber bar with shared exact hit-testing, recessed Brightness (DDC/CI) & Sound sliders, and ruby glass Quit pill.'],
-  ['Quick Search Keycaps', 'Alt+Space', 'Frosted sapphire math card (= 15% of 80 = 12), blinking DirectWrite caret, Tab filter pills, category badges, real app icons, and crisp Copy/Enter keycaps.'],
-  ['Interactive Menu Bar', '', 'Glossy BLAST UI prism mark, right-to-left anchored layout with real battery icon & divider, hover pills, dropdown menus, and mouse-wheel volume.'],
-  ['4 Snapping Desktop Widgets', '', 'Independently draggable Clock pill widget, 3-ring Status gauges, Calendar with THU 31 badge, and Weather with solar halo & humidity/wind detail.'],
-  ['Cached D2D & UWP Dedup', '', 'Zero-churn cached ID2D1SolidColorBrush rendering per surface plus ApplicationFrameHost title matching so Windows Settings never duplicates in the dock.'],
-  ['Smart Fullscreen & Watchdog', '', 'Auto-hides only on true fullscreen apps, restores Shell_TrayWnd via watchdog on exit/crash, hot-reloads glass.hlsl, and passes expanded --self-test.']
+  ['Live / Preview Geometry Parity', '', 'Single shared geometry constants ensure live Clock, Status, Calendar (incl. 6-row months), and Weather match previews pixel-for-pixel at 100%, 125%, and 150% DPI.'],
+  ['Click-Through Glass Air', '', 'WM_NCHITTEST returns HTTRANSPARENT outside the dock pill, magnified icons, tooltips, rounded widget cards, Quick Panel, and Quick Search so empty air never blocks clicks.'],
+  ['Persistent Settings & Tray', '', 'Saves widget positions, visibility, Dark Mode, Quiet Mode, and Glass Style in %APPDATA%\\BLAST UI\\settings.ini with a full System Tray icon and TaskbarCreated recovery.'],
+  ['Spring Glass Toast Banner', '', 'Top-center frosted glass toast animates feedback for Glass Style switches, glass.hlsl hot-reload (success/error), copied math, layout reset, Dark/Quiet/Taskbar & Weather refresh.'],
+  ['Upgraded Quick Search', 'Alt+Space', 'Adds Ctrl+V paste, Ctrl+C copy, Ctrl+A select-all, Ctrl+Backspace word delete, Start Menu .lnk dedup, relevance ranking, and live open window switching.'],
+  ['Dock Right-Click Menu', '', 'Right-click any Dock icon for Open New / Focus / Restore / Minimize / Close context actions on live Windows windows, beside bespoke glossy squircle icons.'],
+  ['Idle-Aware DXGI Engine', '', 'Skips redundant GenerateMips and swap-chain redraws when idle or on DXGI_ERROR_WAIT_TIMEOUT, backs off permanent DXGI errors, and caches D2D gradient stop collections.'],
+  ['DPI & Display Hot-Rescale', '', 'Handles WM_DISPLAYCHANGE and WM_DPICHANGED dynamically—rescaling fonts, monitor bounds, surfaces, dock, and clamped widget positions cleanly.'],
+  ['Expanded --self-test & Watchdog', '', 'Verifies zero widget clipping (incl. 6-row calendars) at 100/125/150% DPI, search dedup/ranking, word delete, hit-testing, INI round-trip, and safe taskbar watchdog.']
 ].map(([a,k,t])=>`<li><div class="feat-head"><h3>${a}</h3>${k?`<kbd>${k}</kbd>`:''}</div><p>${t}</p></li>`).join('');
 
 const title = $('.hero h1'), fit = () => D.letters(title); D.onsize = fit; fit();

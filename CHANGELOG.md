@@ -1,5 +1,27 @@
 # Changelog — BLAST UI by Udaykiran Jammula
 
+## 6.0.0 — 2026-12-31
+
+### Fixed
+- **CRITICAL — Live widget clipping bug**: Unified all widget/panel/search/dock dimensions into single-source-of-truth logical constants in `src/shell_core.hpp` (`kWidgetPadLogical`, `kWidgetClockW/H`, `kWidgetStatusW/H`, `kWidgetCalW/H`, `kWidgetWeatherW/H`, `kPanelWinW/H`, `kSearchWinW/H`) used identically by `InitWidgetLayout()`, `RenderWidgetWin()`, `SavePreviewBmp()`, and `--self-test` — fixing live cutoff in `Status` (`CPU`/`RAM`/`BAT`), `Weather` (`detail`), 6-row `Calendar` months, and `Clock` date-pill spacing at 100%, 125%, and 150% DPI
+- **Click-through transparent air**: Implemented `WM_NCHITTEST` → `HTTRANSPARENT` outside the glass pill / magnified icons / tooltip on the Dock, and outside the rounded glass card bounds on all 4 Widgets, Quick Panel, and Quick Search (Toast is always `HTTRANSPARENT`)
+- **Graceful `CloseMainWindow()` shutdown**: Added `WM_CLOSE` → `PostQuitMessage(0)` handling in both `MenuProc` and `DockProc` so closing from taskbar/automation triggers full `Cleanup()` (saves `settings.ini`, removes tray icon, stops watchdog) with zero leftover processes
+- **Headless CLI `settings.ini` guard**: Added `isLiveShell` flag so `--self-test` and `--preview-shot*` never overwrite `%APPDATA%\BLAST UI\settings.ini` during `Cleanup()`
+- **DXGI capture retry storm**: Added exponential backoff (`3s → 60s`) and permanent-error stop for `DuplicateOutput` on `DXGI_ERROR_UNSUPPORTED` / `E_ACCESSDENIED` / `E_NOTIMPL`, and skipped redundant GPU copies & `GenerateMips` on `DXGI_ERROR_WAIT_TIMEOUT` / cursor-only updates
+- **Font scaling on high DPI**: Added `ShellGfx::CreateFonts(scale)` so DirectWrite font sizes scale proportionally with `dpr` at 100%, 125%, and 150% DPI (including `--preview-shot-dpi150` and live `WM_DPICHANGED`)
+- **WebGL 2 FPS HUD cold-frame spike**: Guarded `docs/index.html` WebGL 2 FPS readout with warmup frames and outlier-frame filtering so it never flashes `1–4 FPS` on initial scroll-reveal
+- **Stale comment cleanup**: Updated `src/shell_core.hpp` line 2 comment (`v5.0` → `v6.0.0`)
+
+### Added
+- **Persistent Settings (`%APPDATA%\BLAST UI\settings.ini`)**: Saves & restores widget positions (clamped inside monitor bounds), master + per-widget visibility, Dark Mode, Quiet Mode, and Glass Style across restarts without persisting taskbar-hidden state unsafely
+- **System Tray Icon (`Shell_NotifyIcon`)**: Quick actions menu (Search, Quick Panel, Toggle Widgets, Reset Layout, Glass Styles submenu, Reload `glass.hlsl`, Show Taskbar, About, Quit) with `TaskbarCreated` recovery
+- **Spring-Animated Glass Toast Banner**: Top-center frosted glass toast overlay for Glass Style switches, `glass.hlsl` hot-reload (success/error), copied math results, resetting widgets, toggling Dark/Quiet/Taskbar, and Weather refresh
+- **Upgraded Quick Search**: `Ctrl+V` paste, `Ctrl+C` copy math/query, `Ctrl+A` select-all with visual highlight, `Ctrl+Backspace` word delete (`DeletePrevWord`), Start Menu `.lnk` deduplication (`DeduplicateSearchEntries`), relevance scoring (`ScoreSearchMatch`: exact > prefix > word-boundary > substring), and live open windows (`Switch to window`)
+- **Dock Right-Click Menu**: Context actions (`Open New`, `Focus`/`Restore`, `Minimize`, `Close`) for live running Windows windows
+- **Idle-Aware Frame Throttling & Cached Rim Gradients**: Dirty-flag driven main loop using `MsgWaitForMultipleObjects` + cached `ID2D1GradientStopCollection`s per `ID2D1DeviceContext`
+- **Dynamic Display/DPI Handling**: `WM_DISPLAYCHANGE` and `WM_DPICHANGED` rescale `dpr`, fonts, monitor bounds, surfaces, dock, and clamped widget positions
+- **Expanded `--self-test` & Interactive Light/Dark Preview Switcher**: Asserts zero widget clipping (including 6-row August 2026 calendar) at 100%/125%/150% DPI, Start Menu dedup, search ranking, `DeletePrevWord`, `PointInRoundRect`, and INI round-trip; exports both Dark (`docs/blast-ui-shell-preview.png`) & Light (`docs/blast-ui-shell-preview-light.png`) WIC PNGs with an interactive switcher on `docs/index.html`, plus `build/v60-dpi150.png`
+
 ## 5.1.0 — 2026-12-31
 
 ### Fixed

@@ -8,7 +8,7 @@
 
 #define MyAppName      "BLAST UI"
 #define MyAppPublisher "Udaykiran Jammula"
-#define MyAppVersion   "5.1.0"
+#define MyAppVersion   "6.0.0"
 #define MyAppExeName   "BLAST UI.exe"
 #define MyAppFullName  "BLAST UI by Udaykiran Jammula"
 

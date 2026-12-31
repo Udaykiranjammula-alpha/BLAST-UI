@@ -1,5 +1,5 @@
 #pragma once
-// BLAST UI v5.1 by Udaykiran Jammula — Direct3D 11 + Direct2D + DirectWrite + DXGI Capture
+// BLAST UI v6.0.0 by Udaykiran Jammula — Direct3D 11 + Direct2D + DirectWrite + DXGI Capture
 // Uses the MIT-licensed shader/glass.hlsl (derived from BubuOS, Copyright (c) 2026 hellomyfriend19).
 
 #include "shell_core.hpp"
@@ -116,7 +116,11 @@ struct ShellGfx {
     ID3D11ShaderResourceView* srvSdf = nullptr;
     UINT deskW = 1920, deskH = 1080;
     bool usingLiveCapture = false;
+    bool dupPermanentFail = false;
+    HRESULT lastDupHr = S_OK;
     DWORD lastDupRetryTick = 0;
+    DWORD dupBackoffMs = 3000;
+    float fontScale = 1.0f;
 
     // Shared DirectWrite fonts
     IDWriteTextFormat *fMenu = nullptr, *fMenuBold = nullptr, *fClock = nullptr,
@@ -130,7 +134,48 @@ struct ShellGfx {
     FILETIME lastShaderTime{};
     bool hasShaderTime = false;
 
-    bool Init(UINT monW, UINT monH) {
+    void ReleaseFonts() {
+        SafeRel(fSearchVal); SafeRel(fKey); SafeRel(fStatNum);
+        SafeRel(fIconLg); SafeRel(fIconSm); SafeRel(fIcon); SafeRel(fTemp);
+        SafeRel(fSearch); SafeRel(fDetail); SafeRel(fMicro); SafeRel(fSmall); SafeRel(fBody);
+        SafeRel(fTitle); SafeRel(fDate); SafeRel(fClock); SafeRel(fMenuBold); SafeRel(fMenu);
+    }
+
+    void CreateFonts(float scale) {
+        if (!dwrite) return;
+        float s = std::clamp(scale, 0.75f, 3.0f);
+        fontScale = s;
+        ReleaseFonts();
+        auto mkFont = [&](IDWriteTextFormat** fmt, float sz, DWRITE_FONT_WEIGHT wt,
+                          DWRITE_TEXT_ALIGNMENT ha = DWRITE_TEXT_ALIGNMENT_LEADING,
+                          const wchar_t* family = L"Segoe UI") {
+            dwrite->CreateTextFormat(family, nullptr, wt, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, sz * s, L"en-us", fmt);
+            if (*fmt) {
+                (*fmt)->SetTextAlignment(ha);
+                (*fmt)->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                (*fmt)->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            }
+        };
+        mkFont(&fMenu,      13.0f, DWRITE_FONT_WEIGHT_MEDIUM);
+        mkFont(&fMenuBold,  13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        mkFont(&fClock,     46.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fTemp,      32.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_LEADING);
+        mkFont(&fDate,      12.2f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fTitle,     14.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        mkFont(&fBody,      12.5f, DWRITE_FONT_WEIGHT_NORMAL);
+        mkFont(&fSmall,     11.4f, DWRITE_FONT_WEIGHT_MEDIUM);
+        mkFont(&fMicro,      9.8f, DWRITE_FONT_WEIGHT_BOLD);
+        mkFont(&fDetail,    10.2f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_LEADING);
+        mkFont(&fKey,        9.8f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fStatNum,   12.8f, DWRITE_FONT_WEIGHT_BOLD,       DWRITE_TEXT_ALIGNMENT_CENTER);
+        mkFont(&fSearch,    18.5f, DWRITE_FONT_WEIGHT_NORMAL);
+        mkFont(&fSearchVal, 22.0f, DWRITE_FONT_WEIGHT_BOLD);
+        mkFont(&fIcon,      14.5f, DWRITE_FONT_WEIGHT_NORMAL,     DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
+        mkFont(&fIconSm,    11.5f, DWRITE_FONT_WEIGHT_NORMAL,     DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
+        mkFont(&fIconLg,    26.0f, DWRITE_FONT_WEIGHT_NORMAL,     DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
+    }
+
+    bool Init(UINT monW, UINT monH, float initialDpr = 1.0f) {
         deskW = std::max(monW, 320u);
         deskH = std::max(monH, 240u);
 
@@ -152,19 +197,9 @@ struct ShellGfx {
             DXGI_ADAPTER_DESC desc{};
             if (SUCCEEDED(ad->GetDesc(&desc))) gpuName = desc.Description;
             ad->GetParent(IID_PPV_ARGS(&factory));
-            IDXGIOutput* out = nullptr;
-            if (SUCCEEDED(ad->EnumOutputs(0, &out))) {
-                IDXGIOutput1* out1 = nullptr;
-                if (SUCCEEDED(out->QueryInterface(IID_PPV_ARGS(&out1)))) {
-                    if (SUCCEEDED(out1->DuplicateOutput(dev, &dup))) {
-                        usingLiveCapture = true;
-                    }
-                    out1->Release();
-                }
-                out->Release();
-            }
             ad->Release();
         }
+        TryInitDuplication();
 
         if (FAILED(DCompositionCreateDevice(dxgiDev, IID_PPV_ARGS(&dcomp)))) { dxgiDev->Release(); return false; }
         D2D1_FACTORY_OPTIONS opts{};
@@ -181,33 +216,7 @@ struct ShellGfx {
         if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&dwrite)))) return false;
         CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
 
-        auto mkFont = [&](IDWriteTextFormat** fmt, float sz, DWRITE_FONT_WEIGHT wt,
-                          DWRITE_TEXT_ALIGNMENT ha = DWRITE_TEXT_ALIGNMENT_LEADING,
-                          const wchar_t* family = L"Segoe UI") {
-            dwrite->CreateTextFormat(family, nullptr, wt, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, sz, L"en-us", fmt);
-            if (*fmt) {
-                (*fmt)->SetTextAlignment(ha);
-                (*fmt)->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-                (*fmt)->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            }
-        };
-        mkFont(&fMenu,      13.0f, DWRITE_FONT_WEIGHT_MEDIUM);
-        mkFont(&fMenuBold,  13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        mkFont(&fClock,     48.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
-        mkFont(&fTemp,      33.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_LEADING);
-        mkFont(&fDate,      12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
-        mkFont(&fTitle,     14.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        mkFont(&fBody,      12.5f, DWRITE_FONT_WEIGHT_NORMAL);
-        mkFont(&fSmall,     11.5f, DWRITE_FONT_WEIGHT_MEDIUM);
-        mkFont(&fMicro,     10.0f, DWRITE_FONT_WEIGHT_BOLD);
-        mkFont(&fDetail,    10.2f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_LEADING);
-        mkFont(&fKey,       10.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,  DWRITE_TEXT_ALIGNMENT_CENTER);
-        mkFont(&fStatNum,   13.0f, DWRITE_FONT_WEIGHT_BOLD,       DWRITE_TEXT_ALIGNMENT_CENTER);
-        mkFont(&fSearch,    18.5f, DWRITE_FONT_WEIGHT_NORMAL);
-        mkFont(&fSearchVal, 22.0f, DWRITE_FONT_WEIGHT_BOLD);
-        mkFont(&fIcon,      14.5f, DWRITE_FONT_WEIGHT_NORMAL,     DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
-        mkFont(&fIconSm,    11.5f, DWRITE_FONT_WEIGHT_NORMAL,     DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
-        mkFont(&fIconLg,    26.0f, DWRITE_FONT_WEIGHT_NORMAL,     DWRITE_TEXT_ALIGNMENT_CENTER, L"Segoe MDL2 Assets");
+        CreateFonts(initialDpr);
 
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = sizeof(GlassCB); bd.Usage = D3D11_USAGE_DYNAMIC;
@@ -330,58 +339,84 @@ struct ShellGfx {
     }
 
     void TryInitDuplication() {
-        if (dup || !dev) return;
+        if (dup || !dev || dupPermanentFail) return;
         IDXGIDevice* dxgiDev = nullptr;
         if (FAILED(dev->QueryInterface(IID_PPV_ARGS(&dxgiDev)))) return;
         IDXGIAdapter* ad = nullptr;
+        HRESULT hr = E_FAIL;
         if (SUCCEEDED(dxgiDev->GetAdapter(&ad))) {
             IDXGIOutput* out = nullptr;
             if (SUCCEEDED(ad->EnumOutputs(0, &out))) {
                 IDXGIOutput1* out1 = nullptr;
                 if (SUCCEEDED(out->QueryInterface(IID_PPV_ARGS(&out1)))) {
-                    if (SUCCEEDED(out1->DuplicateOutput(dev, &dup))) {
+                    hr = out1->DuplicateOutput(dev, &dup);
+                    if (SUCCEEDED(hr)) {
                         usingLiveCapture = true;
+                        dupBackoffMs = 3000;
+                        lastDupHr = S_OK;
+                    } else {
+                        lastDupHr = hr;
+                        if (hr == DXGI_ERROR_UNSUPPORTED || hr == E_ACCESSDENIED || hr == E_NOTIMPL) {
+                            dupPermanentFail = true;
+                        } else {
+                            dupBackoffMs = std::min<DWORD>(dupBackoffMs * 2, 60000);
+                        }
                     }
                     out1->Release();
                 }
                 out->Release();
+            } else {
+                dupPermanentFail = true;
+                lastDupHr = DXGI_ERROR_NOT_FOUND;
             }
             ad->Release();
         }
         dxgiDev->Release();
     }
 
-    void CaptureDesktop() {
-        if (!texDesktop) return;
+    // Returns true ONLY when a new frame was acquired and mipmaps regenerated.
+    bool CaptureDesktop() {
+        if (!texDesktop) return false;
         if (!dup) {
+            if (dupPermanentFail) return false;
             DWORD now = GetTickCount();
-            if (now - lastDupRetryTick > 3000) {
+            if (now - lastDupRetryTick > dupBackoffMs) {
                 lastDupRetryTick = now;
                 TryInitDuplication();
             }
-            if (!dup) return;
+            if (!dup) return false;
         }
         DXGI_OUTDUPL_FRAME_INFO fi{};
         IDXGIResource* res = nullptr;
         HRESULT hr = dup->AcquireNextFrame(0, &fi, &res);
-        if (hr == DXGI_ERROR_WAIT_TIMEOUT) return;
+        if (hr == DXGI_ERROR_WAIT_TIMEOUT) return false;
         if (hr == DXGI_ERROR_ACCESS_LOST || FAILED(hr)) {
+            lastDupHr = hr;
             SafeRel(dup);
             usingLiveCapture = false;
+            if (hr == DXGI_ERROR_UNSUPPORTED || hr == E_ACCESSDENIED) {
+                dupPermanentFail = true;
+            }
             lastDupRetryTick = GetTickCount();
-            return;
+            return false;
         }
-        ID3D11Texture2D* frame = nullptr;
-        if (SUCCEEDED(res->QueryInterface(IID_PPV_ARGS(&frame)))) {
-            D3D11_TEXTURE2D_DESC fd{};
-            frame->GetDesc(&fd);
-            EnsureDesktopTex(fd.Width, fd.Height);
-            ctx->CopySubresourceRegion(texDesktop, 0, 0, 0, 0, frame, 0, nullptr);
-            ctx->GenerateMips(srvDesktop);
-            frame->Release();
+        bool updated = false;
+        // Skip redundant GPU copy & GenerateMips when only pointer metadata changed
+        if (fi.TotalMetadataBufferSize > 0 || fi.AccumulatedFrames > 0 || fi.LastPresentTime.QuadPart != 0) {
+            ID3D11Texture2D* frame = nullptr;
+            if (SUCCEEDED(res->QueryInterface(IID_PPV_ARGS(&frame)))) {
+                D3D11_TEXTURE2D_DESC fd{};
+                frame->GetDesc(&fd);
+                EnsureDesktopTex(fd.Width, fd.Height);
+                ctx->CopySubresourceRegion(texDesktop, 0, 0, 0, 0, frame, 0, nullptr);
+                ctx->GenerateMips(srvDesktop);
+                frame->Release();
+                updated = true;
+            }
         }
         res->Release();
         dup->ReleaseFrame();
+        return updated;
     }
 
     bool LoadShaders(bool preferSource) {
@@ -433,12 +468,14 @@ struct ShellGfx {
         return compileSrc(shaderPath);
     }
 
-    bool CheckHotReload() {
+    bool CheckHotReload(bool* outAttempted = nullptr) {
+        if (outAttempted) *outAttempted = false;
         WIN32_FILE_ATTRIBUTE_DATA fa{};
         if (!GetFileAttributesExW(shaderPath.c_str(), GetFileExInfoStandard, &fa)) return false;
         if (!hasShaderTime) { lastShaderTime = fa.ftLastWriteTime; hasShaderTime = true; return false; }
         if (CompareFileTime(&fa.ftLastWriteTime, &lastShaderTime) != 0) {
             lastShaderTime = fa.ftLastWriteTime;
+            if (outAttempted) *outAttempted = true;
             return LoadShaders(true);
         }
         return false;
@@ -623,10 +660,7 @@ struct ShellGfx {
     }
 
     void Cleanup() {
-        SafeRel(fSearchVal); SafeRel(fKey); SafeRel(fStatNum);
-        SafeRel(fIconLg); SafeRel(fIconSm); SafeRel(fIcon); SafeRel(fTemp);
-        SafeRel(fSearch); SafeRel(fDetail); SafeRel(fMicro); SafeRel(fSmall); SafeRel(fBody);
-        SafeRel(fTitle); SafeRel(fDate); SafeRel(fClock); SafeRel(fMenuBold); SafeRel(fMenu);
+        ReleaseFonts();
         SafeRel(roundCap);
         SafeRel(srvSdf); SafeRel(texSdf);
         SafeRel(srvDesktop); SafeRel(texDesktop);
