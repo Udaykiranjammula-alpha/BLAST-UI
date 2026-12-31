@@ -7,7 +7,7 @@
 <title>BLAST UI by Udaykiran Jammula — v7.0 Liquid Glass Desktop Shell</title>
 <meta name="description" content="BLAST UI v7.0 by Udaykiran Jammula — native Windows Liquid Glass desktop shell with native Settings window, interactive Calendar Popover, live custom optics sliders, Dock Auto-Hide & sizing, global hotkey fallback, update checker, and WebGL 2 shader playground.">
 <meta property="og:title" content="BLAST UI v7.0 by Udaykiran Jammula">
-<meta property="og:description" content="Native Windows Liquid Glass Desktop Shell v7.0 — dedicated tabbed Settings window, Menu Bar Calendar Popover, real-time optics sliders, Dock Auto-Hide, Windows Startup toggle, 12h/24h + seconds, °C/°F weather city, hotkey fallback, and 0.13% idle CPU.">
+<meta property="og:description" content="Native Windows Liquid Glass Desktop Shell v7.0 — dedicated tabbed Settings window, Menu Bar Calendar Popover, real-time optics sliders, Dock Auto-Hide, Windows Startup toggle, 12h/24h + seconds, °C/°F weather city, hotkey fallback, and &lt;0.5% idle CPU.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="blast-ui-icon.svg">
 <link rel="icon" type="image/svg+xml" href="blast-ui-icon.svg">
@@ -254,9 +254,9 @@ footer a{color:#fff}footer p{margin:0;max-width:none}
 
 <div class="stats-strip">
   <div class="wrap stats-grid">
-    <div class="stat"><b>530 KB</b><span>Native BLAST UI.exe (Desktop Shell)</span></div>
+    <div class="stat"><b>531 KB</b><span>Native BLAST UI.exe (Desktop Shell)</span></div>
     <div class="stat"><b>2.35 MB</b><span>Inno Setup 6 Installer</span></div>
-    <div class="stat"><b>0.13%</b><span>Measured Idle CPU</span></div>
+    <div class="stat"><b>&lt;0.5%</b><span>Measured Idle CPU</span></div>
     <div class="stat"><b>MIT</b><span>Zero Closed-Source Binaries</span></div>
   </div>
 </div>
@@ -736,7 +736,7 @@ $('#feat').innerHTML = [
   ['12h/24h, Seconds & Weather City', '', 'Toggle 12h/24h clock, optional seconds, °C/°F conversion, custom URL-encoded Weather city (blank = Auto), per-widget visibility chips, and Reset Widget Positions.'],
   ['Startup & Async Update Check', '', 'Zero-admin HKCU Windows Startup toggle (cleanly deleted when disabled) plus persistent footer showing GPU, Capture Mode, Shader, hotkey & async version.txt updater.'],
   ['Global Hotkey Fallback', 'Alt+Space', 'Detects if Alt+Space is claimed by another app and gracefully falls back to Ctrl+Alt+Space, reporting the live binding across menus, Shortcuts, Settings & toast.'],
-  ['Faster Click-Through & 0.13% CPU', '', 'Adaptive 12ms approach-zone polling clears WS_EX_TRANSPARENT before fast Dock clicks (24ms measured!) while keeping idle CPU at ~0.13% across 10+ surfaces.'],
+  ['Faster Click-Through & <0.5% CPU', '', 'Adaptive 12ms approach-zone polling clears WS_EX_TRANSPARENT before fast Dock clicks while keeping measured idle CPU under 0.5% (0.13%–0.49% across runs).'],
   ['Expanded --self-test Suite', '', 'Verifies 12h/24h + seconds, °C↔°F, city URL encoding, semver compare, Dec→Jan & leap-year navigation, optics clamping, full INI round-trip & no-clip at 100/125/150% DPI.']
 ].map(([a,k,t])=>`<li><div class="feat-head"><h3>${a}</h3>${k?`<kbd>${k}</kbd>`:''}</div><p>${t}</p></li>`).join('');
 
